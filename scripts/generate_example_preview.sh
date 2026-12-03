@@ -24,14 +24,15 @@ DPI=200
 TEASER_PAGE_WIDTH=1080 # each page, before its edge and shadow
 EDGE_COLOR="#d0d7de"   # GitHub's border grey
 EDGE_WIDTH=2
-SHADOW="28x14+0+8"     # opacity (%) x blur + x offset + y offset
-OFFSET_X=64            # page 2's shift right; only page 1's blank margin shows
-OFFSET_Y=656           # page 2's shift down, to just below page 1's capital gains summary
-HEIGHT=1560            # the picture ends just below page 2's first disposal
-TEAR_SEED=289          # fixes the tear's shape, so reruns give the same picture
-TEAR_MIN=12            # the tear runs this many rows above the bottom at least...
-TEAR_MAX=32            # ...and at most
-TEAR_SHADOW="22x3+0+3" # opacity (%) x blur + x offset + y offset
+SHADOW="28x14+0+8" # opacity (%) x blur + x offset + y offset
+OFFSET_X=64        # page 2's shift right; only page 1's blank margin shows
+OFFSET_Y=656       # page 2's shift down, to just below page 1's capital gains summary
+HEIGHT=1560        # the picture ends just below page 2's first disposal
+TEAR_SEED=289      # fixes the tear's shape, so reruns give the same picture
+TEAR_MIN=12        # the tear runs this many rows above the bottom at least...
+TEAR_MAX=32        # ...and at most
+# The tear's shadow: opacity (%) x blur + x offset + y offset
+TEAR_SHADOW="22x3+0+3"
 QUALITY=82
 
 # Full-page images for the docs site: prefix, resolution and width.
