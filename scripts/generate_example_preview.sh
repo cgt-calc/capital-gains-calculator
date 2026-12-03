@@ -3,7 +3,8 @@
 # Generate the example report images: a two-page teaser for the README and one
 # full-page image per page for the docs site. Both are WebP: these pages are
 # grey antialiased text, which PNG stores several times less compactly.
-# Requires: ImageMagick (with Ghostscript).
+# Requires: ImageMagick (with Ghostscript), and Ghostscript's gs command on PATH
+# (9.50 or later, for --permit-file-read), which counts the PDF's pages.
 # Usage: run with no arguments.
 
 set -euo pipefail
