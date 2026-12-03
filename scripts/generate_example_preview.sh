@@ -83,7 +83,7 @@ next_random() { # sets REPLY to a number from 0 to $1 - 1
 }
 x=$WIDTH
 depth=$(((TEAR_MIN + TEAR_MAX) / 2))
-TEAR="0,0 ${WIDTH},0"
+TEAR=""
 while ((x > 0)); do
     TEAR+=" ${x},$((HEIGHT - depth))"
     next_random 7
@@ -95,13 +95,19 @@ done
 TEAR+=" 0,$((HEIGHT - depth))"
 
 # Keep only the part above the tear: DstIn multiplies the picture's opacity by
-# the mask's, so the transparent margins stay transparent. Then put a faint,
-# tight shadow under the whole picture, which shows below the tear, crop back to
-# the picture's size and write the WebP with transparency. The encoder's slowest
+# the mask's, so the transparent margins stay transparent. Draw the pages' edge
+# along the tear, kept to where there was picture, so the tear shows on GitHub's
+# dark theme, where the shadow cannot. Then put a faint, tight shadow under the
+# whole picture, which shows below the tear on the light theme, crop back to the
+# picture's size and write the WebP with transparency. The encoder's slowest
 # method saves a few KB at the same quality.
 magick "miff:$STACKED" \
-    \( +clone -alpha transparent -fill white -draw "polygon $TEAR" \) \
-    -compose DstIn -composite -compose Over \
+    \( +clone -alpha transparent -fill white -draw "polygon 0,0 ${WIDTH},0${TEAR}" \) \
+    -compose DstIn -composite \
+    \( "miff:$STACKED" -alpha transparent -fill none -stroke "$EDGE_COLOR" \
+    -strokewidth "$EDGE_WIDTH" -draw "polyline${TEAR}" \
+    "miff:$STACKED" -compose DstIn -composite \) \
+    -compose Over -composite \
     \( +clone -background black -shadow "$TEAR_SHADOW" \) +swap \
     -background none -layers merge \
     -crop "${WIDTH}x${HEIGHT}+0+0" +repage \
