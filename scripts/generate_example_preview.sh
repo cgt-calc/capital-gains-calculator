@@ -38,7 +38,8 @@ TEAR_MAX=32        # ...and at most
 TEAR_SHADOW="22x3+0+3"
 # A black shadow does not show on a dark theme, so the dark teaser adds a light
 # glow around the picture: opacity (%) x blur + x offset + y offset. The blur
-# stays within the picture's 20-pixel margin above the pages.
+# stays within the picture's 20-pixel margin above the pages, and the dark
+# teaser grows below the tear to fit it.
 GLOW="80x9+0+4"
 QUALITY=82
 
@@ -108,7 +109,8 @@ TEAR+=" 0,$((HEIGHT - depth))"
 # whole picture, which shows below the tear on the light theme, crop back to the
 # picture's size and write the WebP with transparency. The encoder's slowest
 # method saves a few KB at the same quality. Then put the white glow behind
-# that picture, crop again and write the dark teaser.
+# that picture, crop the top and sides back and write the dark teaser, keeping
+# the rows below so the glow under the tear fades out instead of ending in a line.
 magick "miff:$STACKED" \
     \( +clone -alpha transparent -fill white -draw "polygon 0,0 ${WIDTH},0${TEAR}" \) \
     -compose DstIn -composite \
@@ -123,7 +125,7 @@ magick "miff:$STACKED" \
     -strip \( +clone -write "$OUTPUT_PATH" +delete \) \
     \( +clone -background white -shadow "$GLOW" \) +swap \
     -background none -layers merge \
-    -crop "${WIDTH}x${HEIGHT}+0+0" +repage \
+    -crop "${WIDTH}x+0+0" +repage \
     "$DARK_OUTPUT_PATH"
 
 echo "✅ Previews generated: $OUTPUT_PATH and $DARK_OUTPUT_PATH"
