@@ -135,8 +135,9 @@ magick -density "$PAGE_DPI" "$PDF_PATH" \
     -strip "$PAGES_DIR/${PAGE_PREFIX##*/}%d.webp"
 
 RENDERED=("$PAGES_DIR"/*.webp)
-PDF_PAGES="$(gs -q -dNODISPLAY -dNOSAFER -c "($PDF_PATH) (r) file runpdfbegin pdfpagecount = quit")"
-if ((${#RENDERED[@]} != PDF_PAGES)); then
+PDF_PAGES="$(gs -q -dNODISPLAY --permit-file-read="$PDF_PATH" -c "($PDF_PATH) (r) file runpdfbegin pdfpagecount = quit")"
+# Compare as text, so anything but the expected number, such as an error, fails.
+if [[ "${#RENDERED[@]}" != "$PDF_PAGES" ]]; then
     echo "❌ ImageMagick rendered ${#RENDERED[@]} of the PDF's ${PDF_PAGES} pages; the existing page images are unchanged." >&2
     exit 1
 fi
@@ -145,4 +146,4 @@ fi
 rm -f "${PAGE_PREFIX}"*.webp
 mv -- "${RENDERED[@]}" "$(dirname "$PAGE_PREFIX")/"
 
-echo "✅ Page images generated: $(ls "${PAGE_PREFIX}"*.webp | wc -l | tr -d ' ') pages"
+echo "✅ Page images generated: ${#RENDERED[@]} pages"
