@@ -28,7 +28,7 @@ SHADOW="28x14+0+8" # opacity (%) x blur + x offset + y offset
 OFFSET_X=64        # page 2's shift right; only page 1's blank margin shows
 OFFSET_Y=656       # page 2's shift down, to just below page 1's capital gains summary
 HEIGHT=1560        # the picture ends just below page 2's first disposal
-TEAR_SEED=289      # fixes the tear's shape, so reruns give the same picture
+TEAR_SEED=749      # fixes the tear's shape, so reruns give the same picture
 TEAR_MIN=12        # the tear runs this many rows above the bottom at least...
 TEAR_MAX=32        # ...and at most
 # The tear's shadow: opacity (%) x blur + x offset + y offset
