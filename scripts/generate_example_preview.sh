@@ -17,9 +17,9 @@ OUTPUT_PATH="docs/assets/example_report_preview.webp"
 # The teaser shows page 2 lying on page 1 as sheets of paper: a thin grey edge
 # and a soft shadow on a transparent background, so it suits GitHub's light and
 # dark themes. Page 1's capital gains summary stays in view above page 2, and
-# the picture fades out below page 2's first disposal. The offsets and HEIGHT
-# follow the example report's layout, so check the teaser after that changes.
-# The README shows it at half size.
+# the picture ends below page 2's first disposal in a torn paper edge. The
+# offsets and HEIGHT follow the example report's layout, so check the teaser
+# after that changes. The README shows it at half size.
 DPI=200
 TEASER_PAGE_WIDTH=1080 # each page, before its edge and shadow
 EDGE_COLOR="#d0d7de"   # GitHub's border grey
@@ -28,7 +28,10 @@ SHADOW="28x14+0+8" # opacity (%) x blur + x offset + y offset
 OFFSET_X=64        # page 2's shift right; only page 1's blank margin shows
 OFFSET_Y=656       # page 2's shift down, to just below page 1's capital gains summary
 HEIGHT=1560        # the picture ends just below page 2's first disposal
-FADE=45            # its last rows fade to transparent
+TEAR_SEED=289      # fixes the tear's shape, so reruns give the same picture
+TEAR_MIN=12        # the tear runs this many rows above the bottom at least...
+TEAR_MAX=32        # ...and at most
+TEAR_SHADOW="22x3+0+3"
 QUALITY=82
 
 # Full-page images for the docs site: prefix, resolution and width.
@@ -56,15 +59,52 @@ PAGE_STYLE=(
 )
 
 # Style pages 1 and 2, move page 2 by the offsets ("!" adds them to the current
-# offset) and lay it over page 1. Keep the top HEIGHT rows, scale the opacity
-# of the last FADE rows down to zero, and write the WebP with transparency.
+# offset), lay it over page 1 and keep the top HEIGHT rows. The tear below needs
+# the picture's width, so save it to a temporary file first.
+STACKED="$(mktemp "${TMPDIR:-/tmp}/example_preview.XXXXXX")"
+trap 'rm -f -- "$STACKED"' EXIT
 magick -density "$DPI" \
     \( "${PDF_PATH}[0]" "${PAGE_STYLE[@]}" \) \
     \( "${PDF_PATH}[1]" "${PAGE_STYLE[@]}" -repage "+${OFFSET_X}+${OFFSET_Y}!" \) \
     -background none -layers merge +repage \
     -crop "x${HEIGHT}+0+0" +repage \
-    -channel A -fx "u*min(1,(h-1-j)/${FADE})" +channel \
-    -quality "$QUALITY" \
+    "miff:$STACKED"
+WIDTH="$(magick identify -format %w "miff:$STACKED")"
+
+# The tear runs from the right edge to the left in steps of 4 to 10 columns, each
+# step moving it up or down by at most 3 rows, between TEAR_MIN and TEAR_MAX rows
+# above the bottom. A small generator of our own, seeded with TEAR_SEED, gives
+# the same tear in every shell; bash's $RANDOM sequence differs between versions.
+seed=$TEAR_SEED
+next_random() { # sets REPLY to a number from 0 to $1 - 1
+    seed=$(((seed * 1103515245 + 12345) % 2147483648))
+    REPLY=$(((seed >> 16) % $1))
+}
+x=$WIDTH
+depth=$(((TEAR_MIN + TEAR_MAX) / 2))
+TEAR="0,0 ${WIDTH},0"
+while ((x > 0)); do
+    TEAR+=" ${x},$((HEIGHT - depth))"
+    next_random 7
+    x=$((x - 4 - REPLY))
+    next_random 7
+    depth=$((depth + REPLY - 3))
+    depth=$((depth < TEAR_MIN ? TEAR_MIN : depth > TEAR_MAX ? TEAR_MAX : depth))
+done
+TEAR+=" 0,$((HEIGHT - depth))"
+
+# Keep only the part above the tear: DstIn multiplies the picture's opacity by
+# the mask's, so the transparent margins stay transparent. Then put a faint,
+# tight shadow under the whole picture, which shows below the tear, crop back to
+# the picture's size and write the WebP with transparency. The encoder's slowest method keeps the same quality in a few KB
+# less.
+magick "miff:$STACKED" \
+    \( +clone -alpha transparent -fill white -draw "polygon $TEAR" \) \
+    -compose DstIn -composite -compose Over \
+    \( +clone -background black -shadow "$TEAR_SHADOW" \) +swap \
+    -background none -layers merge \
+    -crop "${WIDTH}x${HEIGHT}+0+0" +repage \
+    -quality "$QUALITY" -define webp:method=6 \
     -strip "$OUTPUT_PATH"
 
 echo "✅ Preview generated: $OUTPUT_PATH"
