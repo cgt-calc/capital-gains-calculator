@@ -121,16 +121,28 @@ echo
 echo "Generating full-page images from '$PDF_PATH' → '${PAGE_PREFIX}N.webp'"
 echo "Density: ${PAGE_DPI} DPI, Width: ${PAGE_WIDTH}, Quality: ${PAGE_QUALITY}"
 
-# Drop images from a previous run so a shorter report leaves no stale pages behind.
-rm -f "${PAGE_PREFIX}"*.webp
-
 # Render every page: flatten onto white, resize to a fixed width, write WebP.
 # The docs refer to pages from one, so -scene starts the %d numbering there.
+# Write to a temporary directory first: some ImageMagick builds (7.1.2-36) read
+# only the first page of a PDF, and the old images must survive that.
+PAGES_DIR="$(mktemp -d "${TMPDIR:-/tmp}/example_pages.XXXXXX")"
+trap 'rm -rf -- "$STACKED" "$PAGES_DIR"' EXIT
 magick -density "$PAGE_DPI" "$PDF_PATH" \
     -background white -alpha remove -alpha off \
     -resize "$PAGE_WIDTH" \
     -quality "$PAGE_QUALITY" \
     -scene 1 \
-    -strip "${PAGE_PREFIX}%d.webp"
+    -strip "$PAGES_DIR/${PAGE_PREFIX##*/}%d.webp"
+
+RENDERED=("$PAGES_DIR"/*.webp)
+PDF_PAGES="$(gs -q -dNODISPLAY -dNOSAFER -c "($PDF_PATH) (r) file runpdfbegin pdfpagecount = quit")"
+if ((${#RENDERED[@]} != PDF_PAGES)); then
+    echo "❌ ImageMagick rendered ${#RENDERED[@]} of the PDF's ${PDF_PAGES} pages; the existing page images are unchanged." >&2
+    exit 1
+fi
+
+# Drop images from a previous run so a shorter report leaves no stale pages behind.
+rm -f "${PAGE_PREFIX}"*.webp
+mv -- "${RENDERED[@]}" "$(dirname "$PAGE_PREFIX")/"
 
 echo "✅ Page images generated: $(ls "${PAGE_PREFIX}"*.webp | wc -l | tr -d ' ') pages"
