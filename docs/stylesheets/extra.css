@@ -69,6 +69,11 @@
   box-shadow: 0 0 0 1px var(--md-default-fg-color--lightest), var(--md-shadow-z2);
 }
 
+/* A black shadow does not show on the dark scheme, so the sheets glow instead. */
+[data-md-color-scheme="slate"] .report-preview img {
+  box-shadow: 0 0 0 1px var(--md-default-fg-color--lightest), 0 0.2rem 0.6rem #ffffff80;
+}
+
 .report-preview img + img {
   margin-top: 0.8rem;
 }

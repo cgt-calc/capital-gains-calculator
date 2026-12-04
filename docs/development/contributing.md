@@ -228,8 +228,8 @@ generation; a test fails while its text differs from a fresh run. The example so
 and fixed exchange rates live in `scripts/example_data/`, so generation is deterministic and does
 not call the exchange-rate API.
 
-After regenerating the PDF, update the images made from it: the teaser the README shows and the
-full-page images the docs show:
+After regenerating the PDF, update the images made from it: the README teasers for light and dark
+themes and the full-page images the docs show:
 
 ```shell
 ./scripts/generate_example_preview.sh

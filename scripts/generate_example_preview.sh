@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 
-# Generate the example report images: a two-page teaser for the README and one
-# full-page image per page for the docs site. Both are WebP: these pages are
-# grey antialiased text, which PNG stores several times less compactly.
+# Generate the example report images: a two-page teaser for the README, for
+# light and dark themes, and one full-page image per page for the docs site.
+# All are WebP: these pages are grey antialiased text, which PNG stores several
+# times less compactly.
 # Requires: ImageMagick (with Ghostscript), and Ghostscript's gs command on PATH
 # (9.50 or later, for --permit-file-read), which counts the PDF's pages.
 # Usage: run with no arguments.
@@ -11,16 +12,17 @@ set -euo pipefail
 
 ### --- Configuration ---------------------------------------------------------
 
-# Source PDF and teaser image paths
+# Source PDF and teaser image paths: one teaser for light themes, one for dark
 PDF_PATH="docs/assets/example_report.pdf"
 OUTPUT_PATH="docs/assets/example_report_preview.webp"
+DARK_OUTPUT_PATH="docs/assets/example_report_preview_dark.webp"
 
 # The teaser shows page 2 lying on page 1 as sheets of paper: a thin grey edge
-# and a soft shadow on a transparent background, so it suits GitHub's light and
-# dark themes. Page 1's capital gains summary stays in view above page 2, and
-# the picture ends below page 2's first disposal in a torn paper edge. The
-# offsets and HEIGHT follow the example report's layout, so check the teaser
-# after that changes. The README shows it at half size.
+# and a soft shadow on a transparent background. Page 1's capital gains summary
+# stays in view above page 2, and the picture ends below page 2's first
+# disposal in a torn paper edge. The offsets and HEIGHT follow the example
+# report's layout, so check the teaser after that changes. The README shows it
+# at half size.
 DPI=200
 TEASER_PAGE_WIDTH=1080 # each page, before its edge and shadow
 EDGE_COLOR="#d0d7de"   # GitHub's border grey
@@ -34,6 +36,11 @@ TEAR_MIN=12        # the tear runs this many rows above the bottom at least...
 TEAR_MAX=32        # ...and at most
 # The tear's shadow: opacity (%) x blur + x offset + y offset
 TEAR_SHADOW="22x3+0+3"
+# A black shadow does not show on a dark theme, so the dark teaser adds a light
+# glow around the picture: opacity (%) x blur + x offset + y offset. The blur
+# stays within the picture's 20-pixel margin above the pages, and the dark
+# teaser grows below the tear to fit it.
+GLOW="80x9+0+4"
 QUALITY=82
 
 # Full-page images for the docs site: prefix, resolution and width.
@@ -101,7 +108,9 @@ TEAR+=" 0,$((HEIGHT - depth))"
 # dark theme, where the shadow cannot. Then put a faint, tight shadow under the
 # whole picture, which shows below the tear on the light theme, crop back to the
 # picture's size and write the WebP with transparency. The encoder's slowest
-# method saves a few KB at the same quality.
+# method saves a few KB at the same quality. Then put the white glow behind
+# that picture, crop the top and sides back and write the dark teaser, keeping
+# the rows below so the glow under the tear fades out instead of ending in a line.
 magick "miff:$STACKED" \
     \( +clone -alpha transparent -fill white -draw "polygon 0,0 ${WIDTH},0${TEAR}" \) \
     -compose DstIn -composite \
@@ -113,9 +122,13 @@ magick "miff:$STACKED" \
     -background none -layers merge \
     -crop "${WIDTH}x${HEIGHT}+0+0" +repage \
     -quality "$QUALITY" -define webp:method=6 \
-    -strip "$OUTPUT_PATH"
+    -strip \( +clone -write "$OUTPUT_PATH" +delete \) \
+    \( +clone -background white -shadow "$GLOW" \) +swap \
+    -background none -layers merge \
+    -crop "${WIDTH}x+0+0" +repage \
+    "$DARK_OUTPUT_PATH"
 
-echo "✅ Preview generated: $OUTPUT_PATH"
+echo "✅ Previews generated: $OUTPUT_PATH and $DARK_OUTPUT_PATH"
 echo "👀 Check the teaser; if the report layout moved, adjust OFFSET_X, OFFSET_Y or HEIGHT in the script."
 
 echo
