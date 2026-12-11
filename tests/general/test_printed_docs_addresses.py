@@ -20,16 +20,17 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # A literal's prefix, quotes and content, read from its source.
 _QUOTED = re.compile(r"[A-Za-z]*(\"\"\"|'''|\"|')(.*)\1", re.DOTALL)
-# A docs address running to the end of a literal's source. A backslash starts
-# an escape, such as \n, which ends the address, and a brace starts an
-# f-string field, whose value the link check cannot read anyway.
-_ADDRESS_AT_END = re.compile(r"https://cgt-calc\.uk/[^\s'\"\\{}]*\Z")
+# A docs address, the bare host or a longer one, running to the end of a
+# literal's source. A backslash starts an escape, such as \n, which ends the
+# address, and a brace starts an f-string field, whose value the link check
+# cannot read.
+_ADDRESS_AT_END = re.compile(r"https://cgt-calc\.uk(/[^\s'\"\\{}]*)?\Z")
 # The characters that would carry an address on: a path, a slug or an anchor.
 _CONTINUES = re.compile(r"[\w#/-]")
 
 
 def _split_addresses(source: str) -> list[int]:
-    """Return the lines of literals that continue an address from the one before.
+    """Return the first line of each literal continuing an address from the last.
 
     Only comments and line breaks may come between implicitly concatenated
     literals. An f-string is read as one literal, from its prefix to its
@@ -45,7 +46,7 @@ def _split_addresses(source: str) -> list[int]:
     found = []
     previous = ""  # The content of the literal just read, if the last token was one.
     depth = 0  # How many f-strings the current token is inside.
-    start = (0, 0)  # Where the outermost f-string being read starts.
+    start = (0, 0)  # Where the literal, or outermost f-string, being read starts.
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type == tokenize.FSTRING_START:
             depth += 1
@@ -60,6 +61,7 @@ def _split_addresses(source: str) -> list[int]:
         elif depth or token.type in {tokenize.NL, tokenize.COMMENT}:
             continue
         elif token.type == tokenize.STRING:
+            start = token.start
             literal = token.string
         else:
             previous = ""
@@ -68,7 +70,7 @@ def _split_addresses(source: str) -> list[int]:
         assert quoted, literal
         content = quoted[2]
         if _ADDRESS_AT_END.search(previous) and _CONTINUES.match(content):
-            found.append(token.start[0])
+            found.append(start[0])
         previous = content
     return found
 
@@ -80,11 +82,15 @@ def _split_addresses(source: str) -> list[int]:
         ('x = (\n    "See https://cgt-calc.uk/a/"\n    # c\n    "#b"\n)\n', [4]),
         # Split inside a slug, before a hyphen, on one line.
         ('x = "https://cgt-calc.uk/a" "-b/"\n', [1]),
-        # An f-string continuing the address, and a multi-line one being continued.
-        ('x = ("https://cgt-calc.uk/a" f"/b/{y}")\n', [1]),
+        # Split straight after the host.
+        ('x = ("https://cgt-calc.uk"\n    "/a/#b")\n', [2]),
+        # Multi-line f-strings continuing the address, reported where they
+        # start, and being continued.
+        ('x = ("https://cgt-calc.uk/a"\n    f"""/b/\n{y}""")\n', [2]),
         ('x = (f"""{y}\n    https://cgt-calc.uk/a/"""\n    "b/")\n', [3]),
         # Whole addresses followed by more text, a line break or a new statement.
         ('x = ("https://cgt-calc.uk/a/#b" " for more.")\n', []),
+        ('x = ("Docs: https://cgt-calc.uk" ".")\n', []),
         ('x = ("See https://cgt-calc.uk/a/\\n" "#b")\n', []),
         ('x = "https://cgt-calc.uk/a/"\n"""b"""\n', []),
         # The address's end comes from an f-string field.
