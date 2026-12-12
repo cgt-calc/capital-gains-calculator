@@ -832,6 +832,11 @@ class Trading212Transaction(BrokerTransaction):
         and the sell that closes it, so an ID tells rows apart within a group
         rather than forming one.
 
+        The name is absent too, and `_deduplicate` compares it only between
+        rows that do not share an ID. An export appears to give a security the
+        name it has when the export is made, so two exports taken either side
+        of a rename can name one transaction differently.
+
         So are `price_foreign`, `currency_foreign`, `exchange_rate`, the
         withholding tax and `notes`. Keeping them would block a merge whenever
         two exports differ only in presentation. Only a dividend's foreign tax
@@ -848,7 +853,6 @@ class Trading212Transaction(BrokerTransaction):
             self.action,
             self.raw_action,
             self.symbol,
-            self.description,
             self.quantity,
             self.price,
             self.fees,
@@ -1337,27 +1341,34 @@ class Trading212Parser(BaseDirParser[BrokerTransaction]):
         groups: dict[tuple[object, ...], list[Trading212Transaction]] = defaultdict(
             list
         )
+        same_id: dict[tuple[str, tuple[object, ...]], list[Trading212Transaction]] = (
+            defaultdict(list)
+        )
         for row in transactions:
             transaction = _as_trading212(row)
             if transaction.is_split_half:
                 _read_split_half(transaction)
             elif transaction.action is ActionType.STOCK_SPLIT:
                 _check_split_has_no_money(transaction)
-            groups[transaction.recorded_fields()].append(transaction)
+            recorded = transaction.recorded_fields()
+            groups[recorded, transaction.description].append(transaction)
+            if transaction.transaction_id:
+                same_id[transaction.transaction_id, recorded].append(transaction)
 
         selected: set[Provenance] = set()
         for group in groups.values():
             selected.update(cls._select_group(group))
-            # The copies this group collapses into one can disagree below the
-            # second, and the survivor is chosen without regard to a
-            # reorganisation it might sit inside. Give every kept row the
-            # instants all of them stated, so the chronology check still sees
-            # the evidence the discarded copies carried.
-            instants = frozenset(row.datetime for row in group)
-            if len(instants) > 1:
-                for row in group:
-                    row.stated_instants = instants
-        cls._warn_conflicting_content(groups)
+            cls._share_instants(group)
+        # Matching rows that share an ID are copies whatever name each export
+        # gives the security, so count them again across the names. Without a
+        # shared ID, a different name still means a different transaction.
+        # Under one name the pass above has already settled them.
+        for copies in same_id.values():
+            if len({row.description for row in copies}) > 1:
+                selected.difference_update(_provenance(row) for row in copies)
+                selected.update(cls._select_group(copies))
+                cls._share_instants(copies)
+        cls._check_conflicting_content(same_id)
 
         # Filtering the original list rather than concatenating the groups
         # keeps the relative order of what survives, which matters because
@@ -1366,6 +1377,18 @@ class Trading212Parser(BaseDirParser[BrokerTransaction]):
         return [
             row for row in transactions if _provenance(_as_trading212(row)) in selected
         ]
+
+    @staticmethod
+    def _share_instants(group: list[Trading212Transaction]) -> None:
+        """Give every copy of a transaction the instants all of them stated.
+
+        The copies can disagree below the second, and the survivor is chosen
+        without regard to a reorganisation it might sit inside. The chronology
+        check still has to see the evidence the discarded copies carried.
+        """
+        instants = frozenset[datetime]().union(*(row.stated_instants for row in group))
+        for row in group:
+            row.stated_instants = instants
 
     @classmethod
     def _select_group(cls, group: list[Trading212Transaction]) -> set[Provenance]:
@@ -1480,26 +1503,24 @@ class Trading212Parser(BaseDirParser[BrokerTransaction]):
         return anonymous[:needed], True
 
     @staticmethod
-    def _warn_conflicting_content(
-        groups: dict[tuple[object, ...], list[Trading212Transaction]],
+    def _check_conflicting_content(
+        rows: dict[tuple[str, tuple[object, ...]], list[Trading212Transaction]],
     ) -> None:
-        """Report an ID that two exports describe differently.
+        """Refuse or report an ID that two exports describe differently.
 
         Trading 212 reuses an ID across a buy and the sell that closes it, so
         an ID under several groups is ordinary and must not warn. What is not
         ordinary is the same ID at the same instant for the same action
         described two ways, which is one export restating a row another still
-        reports the old way. Both are kept, so the totals may count it twice,
-        and only re-exporting can settle it.
-        """
-        sources: dict[tuple[str, tuple[object, ...]], set[Path]] = defaultdict(set)
-        for fingerprint, group in groups.items():
-            for row in group:
-                if row.transaction_id:
-                    sources[row.transaction_id, fingerprint].add(_source_file(row))
+        reports the old way. Only re-exporting can settle it. Two quantities
+        or two amounts are refused, since counting both is wrong whichever is
+        right. For any other difference in the recorded fields both are kept,
+        with a warning that the totals may count the transaction twice.
 
+        `rows` holds the identified rows by ID and `recorded_fields`.
+        """
         by_id: dict[str, list[tuple[object, ...]]] = defaultdict(list)
-        for transaction_id, fingerprint in sources:
+        for transaction_id, fingerprint in rows:
             by_id[transaction_id].append(fingerprint)
 
         for transaction_id, fingerprints in by_id.items():
@@ -1509,12 +1530,30 @@ class Trading212Parser(BaseDirParser[BrokerTransaction]):
                 # and a reused ID does not.
                 if first[:2] != second[:2]:
                     continue
-                files = sources[transaction_id, first]
-                others = sources[transaction_id, second]
+                one = rows[transaction_id, first][0]
+                other = rows[transaction_id, second][0]
+                files = {_source_file(row) for row in rows[transaction_id, first]}
+                others = {_source_file(row) for row in rows[transaction_id, second]}
                 if files & others:
                     # One export lists both, so they are separate rows rather
                     # than two accounts of one row.
                     continue
+                # The two halves of a reorganisation can share an ID, and their
+                # counts always differ. Pairing them checks their figures.
+                if not one.is_split_half and (
+                    one.quantity,
+                    one.amount,
+                    one.currency,
+                    one.converted,
+                ) != (other.quantity, other.amount, other.currency, other.converted):
+                    raise _split_error(
+                        other,
+                        f"Transaction ID {transaction_id} has a different number "
+                        f"of shares or a different amount at {one.where()}. "
+                        "cgt-calc cannot tell which is right, and counting both "
+                        "would count one transaction twice. Replace both files "
+                        "with new exports covering the same dates.",
+                    )
                 LOGGER.warning(
                     "Transaction ID %s is described differently by %s. Both "
                     "rows were kept, so totals may count this transaction "
