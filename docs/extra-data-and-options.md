@@ -127,9 +127,11 @@ HMRC's older rates are kept in the UK Government Web Archive:
     [HMRC's exchange rates for 2009](https://webarchive.nationalarchives.gov.uk/ukgwa/20141203171558/http://customs.hmrc.gov.uk/channelsPortalWebApp/channelsPortalWebApp.portal?_nfpb=true&_pageLabel=pageImport_RatesCodesTools&id=EXRATES_2009&columns=1)
     and choose “Rates of Exchange for Customs and VAT purposes” for the month. For another year,
     change `EXRATES_2009` in the address to that year.
-- **May 2016 to 2020:** open
+- **2015 to 2020:** open
     [HMRC's exchange rates for 2019](https://webarchive.nationalarchives.gov.uk/ukgwa/20231005202717/https://www.gov.uk/government/publications/hmrc-exchange-rates-for-2019-monthly)
-    and choose the month's file. For another year, change `2019` in the address to that year.
+    and download the month's file. For another year, change `2019` in the address to that year.
+    Until April 2016, the file has a further row, with its own start date, for each rate HMRC
+    changed during the month.
 
 Up to 2014, a month's table gives a “Date of change” and “New rate” where HMRC changed a rate during
 the month, and its “Weekly Rates of Exchange amendments” list every change.
