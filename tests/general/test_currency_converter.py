@@ -309,14 +309,14 @@ class MonthlyFiles:
     """Session stub that gives each month's file its own USD rate."""
 
     def __init__(self, rates: dict[str, str]) -> None:
-        """Store each file's rate by the MMYY in its name."""
+        """Store each file's rate by the YYYY-MM in its name."""
         self._rates = rates
         self.urls: list[str] = []
 
     def get(self, url: str, timeout: int) -> FakeResponse:
         """Return the file for the month the address names."""
         self.urls.append(url)
-        return _usd_file(self._rates[url.removesuffix(".xml")[-4:]])
+        return _usd_file(self._rates[url.removesuffix(".xml")[-7:]])
 
 
 DATE = dt.date(2024, 1, 1)
@@ -374,19 +374,12 @@ def test_query_hmrc_api_http_error_includes_snippet() -> None:
     assert "x" * 300 not in message
 
 
-# The last month asked of the legacy service and the first asked of the Trade
-# Tariff API.
-DECEMBER_2020 = dt.date(2020, 12, 14)
+# The first month downloaded: every earlier one ships, or predates the rates.
 JANUARY_2021 = dt.date(2021, 1, 11)
-RATES_ADDRESS = {
-    DECEMBER_2020: (
-        "https://www.hmrc.gov.uk/softwaredevelopers/rates/exrates-monthly-1220.xml"
-    ),
-    JANUARY_2021: (
-        "https://www.trade-tariff.service.gov.uk/uk/api/exchange_rates/files/"
-        "monthly_xml_2021-01.xml"
-    ),
-}
+RATES_ADDRESS = (
+    "https://www.trade-tariff.service.gov.uk/uk/api/exchange_rates/files/"
+    "monthly_xml_2021-01.xml"
+)
 HMRC_HOST = "www.trade-tariff.service.gov.uk"
 
 
@@ -395,21 +388,19 @@ def _reply(text: str, *, status: int = 200) -> FakeSession:
 
 
 @pytest.mark.parametrize(
-    ("date", "session", "problem"),
+    ("session", "problem"),
     [
         # A failed request is said in words; --verbose shows the error itself.
         # Each error is the one requests raises once the session's retries
         # are spent. Offline and refused connections raise ConnectionError.
         pytest.param(
-            DECEMBER_2020,
             OfflineSession(),
-            "Could not download HMRC exchange rates for 2020-12: no connection to "
+            "Could not download HMRC exchange rates for 2021-01: no connection to "
             "the server.",
             id="unreachable",
         ),
         # Also a ConnectionError, so told apart before it.
         pytest.param(
-            JANUARY_2021,
             OfflineSession(
                 requests_exceptions.ProxyError("Unable to connect to proxy")
             ),
@@ -419,7 +410,6 @@ def _reply(text: str, *, status: int = 200) -> FakeSession:
         ),
         # Also a ConnectionError: a proxy that inspects HTTPS, for one.
         pytest.param(
-            JANUARY_2021,
             OfflineSession(
                 requests_exceptions.SSLError(
                     "certificate verify failed: self-signed certificate in "
@@ -432,7 +422,6 @@ def _reply(text: str, *, status: int = 200) -> FakeSession:
         ),
         # The session retries 502, 503 and 504, then raises this.
         pytest.param(
-            JANUARY_2021,
             OfflineSession(
                 requests_exceptions.RetryError("too many 503 error responses")
             ),
@@ -442,7 +431,6 @@ def _reply(text: str, *, status: int = 200) -> FakeSession:
         ),
         # Any other failure is named by its type: here a reply cut off.
         pytest.param(
-            JANUARY_2021,
             OfflineSession(
                 requests_exceptions.ChunkedEncodingError(
                     "Connection broken: IncompleteRead"
@@ -455,7 +443,6 @@ def _reply(text: str, *, status: int = 200) -> FakeSession:
         # Not 502, 503 or 504: the session retries those and then raises, which
         # is the "server errors" row.
         pytest.param(
-            JANUARY_2021,
             _reply("Not Found", status=404),
             "HMRC API returned HTTP 404 for 2021-01. Response body: Not Found",
             id="HTTP error",
@@ -463,62 +450,54 @@ def _reply(text: str, *, status: int = 200) -> FakeSession:
         # A maintenance or sign-in page sent with status 200. Its lines are
         # joined, so the reason stays on one.
         pytest.param(
-            DECEMBER_2020,
             _reply("<html>\n  <body>\n    Back at 18:00<br>\n  </body>\n</html>\n"),
-            "HMRC API response for 2020-12 cannot be read as XML. Response body: "
+            "HMRC API response for 2021-01 cannot be read as XML. Response body: "
             "<html> <body> Back at 18:00<br> </body> </html>",
             id="not XML",
         ),
         pytest.param(
-            DECEMBER_2020,
             _reply(""),
-            "HMRC API response for 2020-12 cannot be read as XML.",
+            "HMRC API response for 2021-01 cannot be read as XML.",
             id="empty reply",
         ),
         pytest.param(
-            DECEMBER_2020,
             _reply('<!DOCTYPE r [<!ENTITY a "b">]><r>&a;</r>'),
-            "HMRC API response for 2020-12 cannot be read as XML. Response body: "
+            "HMRC API response for 2021-01 cannot be read as XML. Response body: "
             '<!DOCTYPE r [<!ENTITY a "b">]><r>&a;</r>',
             id="XML that declares an entity",
         ),
         pytest.param(
-            DECEMBER_2020,
             _reply("<exchangeRateMonthList/>"),
-            "HMRC API response for 2020-12 has no rates.",
+            "HMRC API response for 2021-01 has no rates.",
             id="no rows",
         ),
         pytest.param(
-            DECEMBER_2020,
             _reply(
                 "<exchangeRateMonthList>"
                 "<exchangeRate><currencyCode>USD</currencyCode></exchangeRate>"
                 "</exchangeRateMonthList>"
             ),
-            "HMRC API response for 2020-12 is missing expected currency data.",
+            "HMRC API response for 2021-01 is missing expected currency data.",
             id="row without a rate",
         ),
         pytest.param(
-            DECEMBER_2020,
             _reply(
                 "<exchangeRateMonthList><exchangeRate>"
                 "<currencyCode>usd</currencyCode><rateNew>1.25</rateNew>"
                 "</exchangeRate></exchangeRateMonthList>"
             ),
-            "HMRC API response for 2020-12 contains invalid currency code: 'usd'.",
+            "HMRC API response for 2021-01 contains invalid currency code: 'usd'.",
             id="code not three capitals",
         ),
         pytest.param(
-            DECEMBER_2020,
             _monthly_usd("not-a-rate"),
-            "HMRC API response for 2020-12 contains invalid rate: not-a-rate.",
+            "HMRC API response for 2021-01 contains invalid rate: not-a-rate.",
             id="rate not a number",
         ),
         *(
             pytest.param(
-                DECEMBER_2020,
                 _monthly_usd(rate),
-                "HMRC API response for 2020-12 contains a non-positive or "
+                "HMRC API response for 2021-01 contains a non-positive or "
                 f"non-finite rate: {rate}.",
                 id=f"rate {rate}",
             )
@@ -527,10 +506,7 @@ def _reply(text: str, *, status: int = 200) -> FakeSession:
     ],
 )
 def test_a_failed_download_says_what_went_wrong_and_what_to_do(
-    date: dt.date,
-    session: FakeSession | OfflineSession,
-    problem: str,
-    tmp_path: Path,
+    session: FakeSession | OfflineSession, problem: str, tmp_path: Path
 ) -> None:
     """Every way the download fails gives the reason, then the same next step.
 
@@ -545,27 +521,27 @@ def test_a_failed_download_says_what_went_wrong_and_what_to_do(
     converter.session = session  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
 
     with pytest.raises(ExternalApiError) as excinfo:
-        converter.currency_to_gbp_rate(CurrencyCode("EUR"), date)
+        converter.currency_to_gbp_rate(CurrencyCode("EUR"), JANUARY_2021)
 
     assert str(excinfo.value) == (
-        f"{problem} (source: {RATES_ADDRESS[date]})\n"
+        f"{problem} (source: {RATES_ADDRESS})\n"
         f"Try again later, or add the rate to {rates_file}: a CSV file with the "
-        f"header 'month,currency,rate' and a row '{date},EUR,<rate>', the rate "
+        "header 'month,currency,rate' and a row '2021-01-11,EUR,<rate>', the rate "
         "being units of EUR per £1. "
         "See https://cgt-calc.uk/extra-data-and-options/#exchange-rates"
     )
     # A failure is not remembered, as rates or as an error: the next lookup
     # asks again.
     with pytest.raises(ExternalApiError):
-        converter.currency_to_gbp_rate(CurrencyCode("EUR"), date)
-    assert session.urls == [RATES_ADDRESS[date]] * 2
+        converter.currency_to_gbp_rate(CurrencyCode("EUR"), JANUARY_2021)
+    assert session.urls == [RATES_ADDRESS] * 2
     # A failed download leaves the rates file as it was: here, not yet written.
     assert not rates_file.exists()
 
 
 def _retry_policy() -> Retry:
     """Give the retry policy the converter's session uses for HMRC's address."""
-    adapter = CurrencyConverter().session.get_adapter(RATES_ADDRESS[JANUARY_2021])
+    adapter = CurrencyConverter().session.get_adapter(RATES_ADDRESS)
     assert isinstance(adapter, HTTPAdapter)
     return adapter.max_retries
 
@@ -590,7 +566,7 @@ def _retry_policy() -> Retry:
         pytest.param(
             ReadTimeoutError(
                 HTTPSConnectionPool(HMRC_HOST),
-                RATES_ADDRESS[JANUARY_2021],
+                RATES_ADDRESS,
                 "Read timed out.",
             ),
             None,
@@ -623,7 +599,7 @@ def test_a_download_retries_no_connection_twice_and_other_failures_five_times(
     with suppress(MaxRetryError):
         for _ in range(10):
             policy = policy.increment(
-                "GET", RATES_ADDRESS[JANUARY_2021], response=response, error=error
+                "GET", RATES_ADDRESS, response=response, error=error
             )
             seen.append(policy.get_backoff_time())
 
@@ -657,40 +633,42 @@ def test_a_month_is_downloaded_once_however_many_of_its_dates_need_it(
 
     Each month keeps its own rates: the next month's and the same month a year
     on differ here. The last date is served from memory after both of those
-    were downloaded, and still gets June 2019's rate and its own row in the
+    were downloaded, and still gets June 2021's rate and its own row in the
     rates file.
     """
     rates_file = tmp_path / "rates.csv"
     converter = CurrencyConverter(exchange_rates_file=rates_file)
-    session = MonthlyFiles({"0619": "1.2611", "0719": "1.2532", "0620": "1.2331"})
+    session = MonthlyFiles(
+        {"2021-06": "1.2611", "2021-07": "1.2532", "2022-06": "1.2331"}
+    )
     converter.session = session  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
 
     with caplog.at_level(logging.INFO):
         for date, rate in (
-            (dt.date(2019, 6, 3), "1.2611"),
-            (dt.date(2019, 7, 1), "1.2532"),
-            (dt.date(2020, 6, 1), "1.2331"),
-            (dt.date(2019, 6, 14), "1.2611"),
+            (dt.date(2021, 6, 3), "1.2611"),
+            (dt.date(2021, 7, 1), "1.2532"),
+            (dt.date(2022, 6, 1), "1.2331"),
+            (dt.date(2021, 6, 14), "1.2611"),
         ):
             assert converter.currency_to_gbp_rate(USD, date) == Decimal(rate)
 
-    legacy = "https://www.hmrc.gov.uk/softwaredevelopers/rates/"
+    files = "https://www.trade-tariff.service.gov.uk/uk/api/exchange_rates/files/"
     assert session.urls == [
-        f"{legacy}exrates-monthly-0619.xml",
-        f"{legacy}exrates-monthly-0719.xml",
-        f"{legacy}exrates-monthly-0620.xml",
+        f"{files}monthly_xml_2021-06.xml",
+        f"{files}monthly_xml_2021-07.xml",
+        f"{files}monthly_xml_2022-06.xml",
     ]
     assert [record.getMessage() for record in caplog.records] == [
-        "Fetching HMRC exchange rates for 2019-06...",
-        "Fetching HMRC exchange rates for 2019-07...",
-        "Fetching HMRC exchange rates for 2020-06...",
+        "Fetching HMRC exchange rates for 2021-06...",
+        "Fetching HMRC exchange rates for 2021-07...",
+        "Fetching HMRC exchange rates for 2022-06...",
     ]
     assert rates_file.read_text(encoding="utf8") == (
         "month,currency,rate\n"
-        "2019-06-03,USD,1.2611\n"
-        "2019-06-14,USD,1.2611\n"
-        "2019-07-01,USD,1.2532\n"
-        "2020-06-01,USD,1.2331\n"
+        "2021-06-03,USD,1.2611\n"
+        "2021-06-14,USD,1.2611\n"
+        "2021-07-01,USD,1.2532\n"
+        "2022-06-01,USD,1.2331\n"
     )
 
 
@@ -706,10 +684,10 @@ def test_a_row_typed_for_one_currency_leaves_the_others_to_be_downloaded(
     goes in. The typed rate stays on its own date: another date in the month
     gets HMRC's.
     """
-    date = dt.date(2019, 6, 14)
+    date = dt.date(2021, 6, 14)
     rates_file = tmp_path / "rates.csv"
     rates_file.write_text(
-        "month,currency,rate\n2019-06-14,USD,1.2682\n", encoding="utf8"
+        "month,currency,rate\n2021-06-14,USD,1.2682\n", encoding="utf8"
     )
     converter = CurrencyConverter(exchange_rates_file=rates_file)
     xml = (
@@ -734,9 +712,9 @@ def test_a_row_typed_for_one_currency_leaves_the_others_to_be_downloaded(
         converter.currency_to_gbp_rate(CurrencyCode("XAU"), date)
     assert converter.currency_to_gbp_rate(USD, date) == Decimal("1.2682")
     assert rates_file.read_text(encoding="utf8") == (
-        "month,currency,rate\n2019-06-14,EUR,1.1307\n2019-06-14,USD,1.2682\n"
+        "month,currency,rate\n2021-06-14,EUR,1.1307\n2021-06-14,USD,1.2682\n"
     )
-    assert converter.currency_to_gbp_rate(USD, dt.date(2019, 6, 20)) == Decimal(
+    assert converter.currency_to_gbp_rate(USD, dt.date(2021, 6, 20)) == Decimal(
         "1.2611"
     )
     assert len(session.urls) == 1
@@ -748,14 +726,14 @@ def test_a_first_save_makes_the_folder_for_the_rates_file(tmp_path: Path) -> Non
     converter = CurrencyConverter(exchange_rates_file=rates_file)
     converter.session = _monthly_usd("1.2532")  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
 
-    converter.currency_to_gbp_rate(USD, dt.date(2019, 7, 1))
+    converter.currency_to_gbp_rate(USD, dt.date(2021, 7, 1))
 
     assert (
-        rates_file.read_bytes() == b"month,currency,rate\r\n2019-07-01,USD,1.2532\r\n"
+        rates_file.read_bytes() == b"month,currency,rate\r\n2021-07-01,USD,1.2532\r\n"
     )
 
 
-TYPED_ROW = b"month,currency,rate\r\n2019-06-14,USD,1.2682\r\n"
+TYPED_ROW = b"month,currency,rate\r\n2021-06-14,USD,1.2682\r\n"
 
 
 class DuringTheSave(Decimal):
@@ -788,7 +766,7 @@ def test_a_run_stopped_as_it_saves_leaves_the_rates_file_as_it_was(
     """Ctrl-C during a save loses no row that was on file, and leaves no other file.
 
     The rows are saved in date order, so the save here is stopped at the row
-    for June 2020, after the typed row and July 2019's.
+    for June 2022, after the typed row and July 2021's.
     """
     rates_file = tmp_path / "rates.csv"
     rates_file.write_bytes(TYPED_ROW)
@@ -802,12 +780,12 @@ def test_a_run_stopped_as_it_saves_leaves_the_rates_file_as_it_was(
     rate.act = stop
     converter = CurrencyConverter(
         exchange_rates_file=rates_file,
-        initial_data={dt.date(2020, 6, 1): {USD: rate}},
+        initial_data={dt.date(2022, 6, 1): {USD: rate}},
     )
     converter.session = _monthly_usd("1.2532")  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
 
     with pytest.raises(KeyboardInterrupt):
-        converter.currency_to_gbp_rate(USD, dt.date(2019, 7, 1))
+        converter.currency_to_gbp_rate(USD, dt.date(2021, 7, 1))
 
     assert rates_file.read_bytes() == TYPED_ROW
     assert list(tmp_path.iterdir()) == [rates_file]
@@ -828,20 +806,20 @@ def test_two_runs_that_save_at_once_both_finish(tmp_path: Path) -> None:
 
     def second_run_saves() -> None:
         files_when_the_second_saved.append(len(list(tmp_path.iterdir())))
-        second.currency_to_gbp_rate(USD, dt.date(2020, 6, 1))
+        second.currency_to_gbp_rate(USD, dt.date(2022, 6, 1))
 
     rate = DuringTheSave("1.4166")
     rate.act = second_run_saves
     first = CurrencyConverter(
         exchange_rates_file=rates_file,
-        initial_data={dt.date(2021, 6, 1): {USD: rate}},
+        initial_data={dt.date(2023, 6, 1): {USD: rate}},
     )
     first.session = _monthly_usd("1.2532")  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
 
-    first.currency_to_gbp_rate(USD, dt.date(2019, 7, 1))
+    first.currency_to_gbp_rate(USD, dt.date(2021, 7, 1))
 
     assert rates_file.read_bytes() == (
-        TYPED_ROW + b"2019-07-01,USD,1.2532\r\n2021-06-01,USD,1.4166\r\n"
+        TYPED_ROW + b"2021-07-01,USD,1.2532\r\n2023-06-01,USD,1.4166\r\n"
     )
     assert list(tmp_path.iterdir()) == [rates_file]
     assert files_when_the_second_saved == [2], NOT_PART_WAY
@@ -865,7 +843,7 @@ def test_a_rates_file_that_cannot_be_written_is_reported_and_left_alone(
     converter.session = _monthly_usd("1.2532")  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
 
     with pytest.raises(CgtError) as raised:
-        converter.currency_to_gbp_rate(USD, dt.date(2019, 7, 1))
+        converter.currency_to_gbp_rate(USD, dt.date(2021, 7, 1))
 
     assert str(raised.value) == (
         "Cannot save exchange rates to rates.csv: Permission denied. Close the file "
@@ -892,10 +870,10 @@ def test_a_save_keeps_a_linked_rates_file_and_its_permissions(tmp_path: Path) ->
     converter = CurrencyConverter(exchange_rates_file=rates_file)
     converter.session = _monthly_usd("1.2532")  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
 
-    assert converter.currency_to_gbp_rate(USD, dt.date(2019, 7, 1)) == Decimal("1.2532")
+    assert converter.currency_to_gbp_rate(USD, dt.date(2021, 7, 1)) == Decimal("1.2532")
 
     assert rates_file.is_symlink()
-    assert kept.read_bytes() == TYPED_ROW + b"2019-07-01,USD,1.2532\r\n"
+    assert kept.read_bytes() == TYPED_ROW + b"2021-07-01,USD,1.2532\r\n"
     assert stat.S_IMODE(kept.stat().st_mode) == 0o700
 
 
@@ -984,7 +962,7 @@ def test_combine_amounts_refuses_two_foreign_currencies_with_opt_in(
             converter.combine_amounts(first, second, DATE, autoconvert=True)
 
 
-def test_a_date_before_february_2015_that_does_not_ship_is_not_asked_of_hmrc(
+def test_a_date_before_the_first_month_that_ships_is_not_asked_of_hmrc(
     tmp_path: Path,
 ) -> None:
     """HMRC serves no file for it, so the answer is the row to add, not a request.
@@ -1046,6 +1024,20 @@ def test_a_rate_hmrc_changed_during_the_month_applies_from_its_date(
             USD, dt.date(2008, 11, 18), Decimal("1.6336"), id="before a change"
         ),
         pytest.param(USD, dt.date(2008, 11, 19), Decimal("1.5047"), id="from a change"),
+        # These ship from HMRC's XML files, and are checked against the CSV
+        # files it published for the same months on GOV.UK.
+        pytest.param(
+            USD, dt.date(2016, 5, 1), Decimal("1.4403"), id="after the last change"
+        ),
+        pytest.param(
+            CurrencyCode("EUR"), dt.date(2017, 8, 15), Decimal("1.1322"), id="monthly"
+        ),
+        # The XML file has 439943 here, between 4.853 in March and 5.1227 in
+        # May, so this month's rate ships from the CSV file.
+        pytest.param(
+            CurrencyCode("BRL"), dt.date(2019, 4, 15), Decimal("4.9943"), id="CSV"
+        ),
+        pytest.param(USD, dt.date(2020, 12, 31), Decimal("1.3303"), id="last month"),
     ],
 )
 def test_rates_from_april_2002_come_with_cgt_calc(
@@ -1081,16 +1073,15 @@ def test_a_currency_the_shipped_rates_lack_comes_from_the_rates_given() -> None:
 
 
 def test_a_month_that_ships_is_never_downloaded() -> None:
-    """The download has no currency the shipped month lacks, only stale rates.
+    """HMRC's service has no file for it, so the answer is the row to add.
 
-    Asking for it would put the rates the month opened with on file, and the
-    next run would overrule the rows this one wrote.
+    December 2020 is the last month that ships.
     """
     converter = CurrencyConverter()
     converter.session = OfflineSession()  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
 
-    with pytest.raises(HmrcRateMissingError):
-        converter.currency_to_gbp_rate(CurrencyCode("XAU"), dt.date(2016, 1, 27))
+    with pytest.raises(HmrcRateMissingError, match=r"a row '2020-12-31,XAU,<rate>'"):
+        converter.currency_to_gbp_rate(CurrencyCode("XAU"), dt.date(2020, 12, 31))
 
 
 def test_a_different_rate_on_file_is_overruled_and_reported_once(
@@ -1136,16 +1127,16 @@ def test_a_different_rate_on_file_is_overruled_and_reported_once(
     ]
 
 
-def test_a_row_typed_for_a_date_before_february_2015_is_used_and_reported_once(
+def test_a_row_that_is_not_a_stale_download_is_used_and_reported_once(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Nothing could be downloaded for these dates, so a row on file was typed in.
+    """A row that differs from HMRC's rate is taken as typed in, so it is used.
 
-    It may match a return already made, so it is used. Where it differs from
-    HMRC's rate it is named with that rate, once however often it is read: the
-    row for the 20th was typed from November 2008's opening rate and misses
-    the change HMRC made on the 19th. From 1 February 2015 a row can be a
-    download from before such a change, and HMRC's rate is used.
+    It may match a return already made. It is named with HMRC's rate, once
+    however often it is read: the row for the 20th was typed from November
+    2008's opening rate and misses the change HMRC made on the 19th. From
+    February 2015 to April 2016 a row can be a download from before such a
+    change, and HMRC's rate is used.
     """
     rates_file = tmp_path / "rates.csv"
     rates_file.write_text(
@@ -1153,7 +1144,9 @@ def test_a_row_typed_for_a_date_before_february_2015_is_used_and_reported_once(
         "2008-11-18,USD,1.6336\n"
         "2008-11-20,USD,1.6336\n"
         "2015-01-31,USD,1.5\n"
-        "2015-02-01,USD,1.5\n",
+        "2015-02-01,USD,1.5\n"
+        "2016-04-30,USD,1.5\n"
+        "2016-05-01,USD,1.5\n",
         encoding="utf8",
     )
     converter = CurrencyConverter(exchange_rates_file=rates_file)
@@ -1166,6 +1159,8 @@ def test_a_row_typed_for_a_date_before_february_2015_is_used_and_reported_once(
         assert rate(2008, 11, 20) == rate(2008, 11, 20) == Decimal("1.6336")
         assert rate(2015, 1, 31) == Decimal("1.5")
         assert rate(2015, 2, 1) == Decimal("1.512")
+        assert rate(2016, 4, 30) == Decimal("1.411")
+        assert rate(2016, 5, 1) == Decimal("1.5")
 
     def used(row: str, hmrc: str) -> str:
         return (
@@ -1173,14 +1168,18 @@ def test_a_row_typed_for_a_date_before_february_2015_is_used_and_reported_once(
             f"that date, {hmrc}. Remove that row to use HMRC's rate."
         )
 
+    def overruled(row: str, hmrc: str) -> str:
+        return (
+            f"{rates_file} gives {row}, but HMRC's rate for that date is {hmrc}, "
+            "which is used instead. Remove that row to stop this warning."
+        )
+
     assert [record.getMessage() for record in caplog.records] == [
         used("1.6336 USD per £1 for 2008-11-20", "1.5047"),
         used("1.5 USD per £1 for 2015-01-31", "1.5562"),
-        (
-            f"{rates_file} gives 1.5 USD per £1 for 2015-02-01, but HMRC's rate "
-            "for that date is 1.512, which is used instead. Remove that row to "
-            "stop this warning."
-        ),
+        overruled("1.5 USD per £1 for 2015-02-01", "1.512"),
+        overruled("1.5 USD per £1 for 2016-04-30", "1.411"),
+        used("1.5 USD per £1 for 2016-05-01", "1.4403"),
     ]
 
 

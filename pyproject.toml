@@ -13,7 +13,7 @@ authors = [{ name = "Ruslan Sayfutdinov", email = "ruslan@sayfutdinov.com" }]
 readme = "README.md"
 # The code is MIT; the bundled Noto Sans fonts are under the SIL Open Font
 # License, which travels with them. HMRC's reporting fund dates and its
-# exchange rates for 2002 to 2016 are under the Open Government Licence, whose
+# exchange rates for 2002 to 2020 are under the Open Government Licence, whose
 # attribution notices travel with them.
 license = "MIT AND OFL-1.1 AND OGL-UK-2.0 AND OGL-UK-3.0"
 license-files = [
