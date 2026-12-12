@@ -420,7 +420,9 @@ class IncomeProcessor:
                         treaty = DIVIDEND_DOUBLE_TAXATION_RULES[country]
                         expected_tax = treaty.country_rate * -foreign_amount.amount
                         deducted_tax = tax.amount
+                        shown_currency: str = currency
                         if tax_currency != currency:
+                            shown_currency = UK_CURRENCY
                             # Autoconverted: the rate the treaty expects is a
                             # proportion of the payment, so the two sides are
                             # only comparable once both are in GBP.
@@ -434,14 +436,16 @@ class IncomeProcessor:
                             # Tax taken off a payment is negative; the message
                             # states it as the amount taken.
                             LOGGER.warning(
-                                "Tax of %.2f withheld from the %s dividend on %s "
-                                "does not match the %.2f (%s) that cgt-calc expects "
-                                "for %s, so the report gives it no treaty relief. "
-                                "Check the tax against your broker's statement and "
-                                "work out any relief outside cgt-calc.",
+                                "Tax of %s %.2f withheld from the %s dividend on %s "
+                                "does not match the %s %.2f (%s) that cgt-calc "
+                                "expects for %s, so the report gives it no treaty "
+                                "relief. Check the tax against your broker's "
+                                "statement and work out any relief outside cgt-calc.",
+                                shown_currency,
                                 -deducted_tax,
                                 symbol,
                                 date,
+                                shown_currency,
                                 -expected_tax,
                                 f"{treaty.country_rate:%}",
                                 treaty.country,

@@ -7,6 +7,8 @@ from decimal import Decimal
 import logging
 from typing import TYPE_CHECKING
 
+import pytest
+
 from cgt_calc.currency_converter import CurrencyConverter
 from cgt_calc.current_price_fetcher import CurrentPriceFetcher
 from cgt_calc.isin_converter import IsinConverter
@@ -16,8 +18,6 @@ from cgt_calc.share_prices import SharePrices
 from cgt_calc.spin_off_handler import SpinOffHandler
 
 if TYPE_CHECKING:
-    import pytest
-
     from cgt_calc.model import CapitalGainsReport
 
 TAX_YEAR = 2024
@@ -33,11 +33,18 @@ def _dividend_pair(
     currency: CurrencyCode,
     isin: Isin | None,
     withholding_rate: Decimal = US_WITHHOLDING_RATE,
+    tax_currency: CurrencyCode | None = None,
 ) -> list[BrokerTransaction]:
-    """Build a dividend of 100 and the tax withheld at source on it."""
+    """Build a dividend of 100 and the tax withheld at source on it.
+
+    The tax is `withholding_rate` times 100 in `tax_currency`, by default the
+    dividend's own currency.
+    """
     amount = Decimal(100)
 
-    def make(action: ActionType, value: Decimal) -> BrokerTransaction:
+    def make(
+        action: ActionType, value: Decimal, currency: CurrencyCode
+    ) -> BrokerTransaction:
         return BrokerTransaction(
             date=DATE,
             action=action,
@@ -53,17 +60,23 @@ def _dividend_pair(
         )
 
     return [
-        make(ActionType.DIVIDEND, amount),
-        make(ActionType.DIVIDEND_TAX, -amount * withholding_rate),
+        make(ActionType.DIVIDEND, amount, currency),
+        make(
+            ActionType.DIVIDEND_TAX,
+            -amount * withholding_rate,
+            tax_currency or currency,
+        ),
     ]
 
 
 def _report(
     transactions: list[BrokerTransaction],
     interest_fund_tickers: list[str] | None = None,
+    rate: Decimal = Decimal(1),
+    autoconvert_currency: bool = False,
 ) -> CapitalGainsReport:
-    """Run the calculation at a rate of 1 to GBP for every currency."""
-    gbp_prices = {DATE: {t.currency: Decimal(1) for t in transactions}}
+    """Run the calculation at `rate` units of each foreign currency to the pound."""
+    gbp_prices = {DATE: {t.currency: rate for t in transactions}}
     currency_converter = CurrencyConverter(None, gbp_prices)
     calculator = CapitalGainsCalculator(
         TAX_YEAR,
@@ -74,6 +87,7 @@ def _report(
         SharePrices(),
         interest_fund_tickers=interest_fund_tickers or [],
         balance_check=False,
+        autoconvert_currency=autoconvert_currency,
     )
     calculator.prepare_history(transactions)
     return calculator.calculate_capital_gain()
@@ -163,10 +177,10 @@ def test_no_treaty_when_withholding_does_not_match_the_treaty_rate(
             is None
         )
     assert (
-        "Tax of 30.00 withheld from the FOO dividend on 2024-06-03 does not match "
-        "the 15.00 (15%) that cgt-calc expects for USA, so the report gives it no "
-        "treaty relief. Check the tax against your broker's statement and work out "
-        "any relief outside cgt-calc."
+        "Tax of GBP 30.00 withheld from the FOO dividend on 2024-06-03 does not "
+        "match the GBP 15.00 (15%) that cgt-calc expects for USA, so the report "
+        "gives it no treaty relief. Check the tax against your broker's statement "
+        "and work out any relief outside cgt-calc."
     ) in caplog.messages
 
 
@@ -184,10 +198,56 @@ def test_withholding_mismatch_names_the_rate_the_country_withholds(
             is None
         )
     assert (
-        "Tax of 30.00 withheld from the FOO dividend on 2024-06-03 does not match "
-        "the 19.00 (19%) that cgt-calc expects for Poland, so the report gives it "
-        "no treaty relief. Check the tax against your broker's statement and work "
-        "out any relief outside cgt-calc."
+        "Tax of PLN 30.00 withheld from the FOO dividend on 2024-06-03 does not "
+        "match the PLN 19.00 (19%) that cgt-calc expects for Poland, so the report "
+        "gives it no treaty relief. Check the tax against your broker's statement "
+        "and work out any relief outside cgt-calc."
+    ) in caplog.messages
+
+
+@pytest.mark.parametrize(
+    ("currency", "tax_currency", "withholding_rate", "withheld", "expected"),
+    [
+        # 15% of USD 100 is USD 15, GBP 7.50 at 2 dollars to the pound; the
+        # GBP 30 withheld needs no conversion.
+        pytest.param(
+            "USD", "GBP", Decimal("0.30"), "GBP 30.00", "GBP 7.50", id="usd-gbp"
+        ),
+        # 15% of GBP 100 is GBP 15; the USD 60 withheld is GBP 30.
+        pytest.param(
+            "GBP", "USD", Decimal("0.60"), "GBP 30.00", "GBP 15.00", id="gbp-usd"
+        ),
+        # Both in USD, so nothing is converted: USD 30 withheld against 15% of
+        # USD 100.
+        pytest.param(
+            "USD", "USD", Decimal("0.30"), "USD 30.00", "USD 15.00", id="usd-usd"
+        ),
+    ],
+)
+def test_autoconverted_withholding_mismatch_names_its_currency(
+    caplog: pytest.LogCaptureFixture,
+    currency: CurrencyCode,
+    tax_currency: CurrencyCode,
+    withholding_rate: Decimal,
+    withheld: str,
+    expected: str,
+) -> None:
+    """With --autoconvert-currency, the warning names the currency compared in.
+
+    That is GBP when the dividend and its tax are in different currencies,
+    either way round, and their own currency when they share one.
+    """
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.income"):
+        _report(
+            _dividend_pair(currency, US_ISIN, withholding_rate, tax_currency),
+            rate=Decimal(2),
+            autoconvert_currency=True,
+        )
+    assert (
+        f"Tax of {withheld} withheld from the FOO dividend on 2024-06-03 does not "
+        f"match the {expected} (15%) that cgt-calc expects for USA, so the report "
+        "gives it no treaty relief. Check the tax against your broker's statement "
+        "and work out any relief outside cgt-calc."
     ) in caplog.messages
 
 
