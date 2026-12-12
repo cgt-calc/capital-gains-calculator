@@ -32,9 +32,10 @@ cgt-calc converts other currencies to pounds at HMRC's monthly exchange rates.
     rates during the month, and each change is used from the day it applied. For example, the US
     dollar rate for November 2008 was 1.6336 until the 18th and 1.5047 from the 19th.
 - **May 2016 onwards:** cgt-calc downloads each month's rates, from
-    [HMRC's legacy service](https://www.hmrc.gov.uk/softwaredevelopers/2020-exrates.html) up to 2020
-    and from the [UK Trade Tariff API](https://www.trade-tariff.service.gov.uk/exchange_rates) for
-    2021 onwards. It saves them to `out/exchange_rates.csv`.
+    [HMRC's legacy service](https://webarchive.nationalarchives.gov.uk/ukgwa/20261103184148/https://www.hmrc.gov.uk/softwaredevelopers/2020-exrates.html)
+    up to 2020 and from the
+    [UK Trade Tariff API](https://www.trade-tariff.service.gov.uk/exchange_rates) for 2021 onwards.
+    It saves them to `out/exchange_rates.csv`.
 
 Use `--exchange-rates-file` to select another file in the same format. An empty value disables the
 cache. Keep the completed file with the report to preserve the exchange rates used. cgt-calc may add
