@@ -481,6 +481,19 @@ def test_the_two_halves_may_be_in_different_files(tmp_path: Path) -> None:
     assert event.event.ratio == Fraction(1, 9)
 
 
+def test_halves_in_different_files_may_share_an_id(tmp_path: Path) -> None:
+    """Their counts differ because they are two rows, not one row restated."""
+    (event,) = load(
+        tmp_path,
+        {
+            "2026-01.csv": [HEADER_2026, close_row(transaction_id="split-1")],
+            "2026-02.csv": [HEADER_2026, open_row(transaction_id="split-1")],
+        },
+    )
+    assert isinstance(event, StockSplitTransaction)
+    assert event.event.ratio == Fraction(1, 9)
+
+
 def test_halves_in_two_declared_accounts_do_not_pair(tmp_path: Path) -> None:
     """Passing a directory is the user's declaration of one account.
 

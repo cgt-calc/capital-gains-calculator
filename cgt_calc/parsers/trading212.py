@@ -832,6 +832,10 @@ class Trading212Transaction(BrokerTransaction):
         and the sell that closes it, so an ID tells rows apart within a group
         rather than forming one.
 
+        The name is absent too: an export appears to give a security the name
+        it has when the export is made, so two exports taken either side of a
+        rename can name one transaction differently.
+
         So are `price_foreign`, `currency_foreign`, `exchange_rate`, the
         withholding tax and `notes`. Keeping them would block a merge whenever
         two exports differ only in presentation. Only a dividend's foreign tax
@@ -848,7 +852,6 @@ class Trading212Transaction(BrokerTransaction):
             self.action,
             self.raw_action,
             self.symbol,
-            self.description,
             self.quantity,
             self.price,
             self.fees,
@@ -1357,7 +1360,7 @@ class Trading212Parser(BaseDirParser[BrokerTransaction]):
             if len(instants) > 1:
                 for row in group:
                     row.stated_instants = instants
-        cls._warn_conflicting_content(groups)
+        cls._check_conflicting_content(groups)
 
         # Filtering the original list rather than concatenating the groups
         # keeps the relative order of what survives, which matters because
@@ -1480,26 +1483,30 @@ class Trading212Parser(BaseDirParser[BrokerTransaction]):
         return anonymous[:needed], True
 
     @staticmethod
-    def _warn_conflicting_content(
+    def _check_conflicting_content(
         groups: dict[tuple[object, ...], list[Trading212Transaction]],
     ) -> None:
-        """Report an ID that two exports describe differently.
+        """Refuse or report an ID that two exports describe differently.
 
         Trading 212 reuses an ID across a buy and the sell that closes it, so
         an ID under several groups is ordinary and must not warn. What is not
         ordinary is the same ID at the same instant for the same action
         described two ways, which is one export restating a row another still
-        reports the old way. Both are kept, so the totals may count it twice,
-        and only re-exporting can settle it.
+        reports the old way. Only re-exporting can settle it. Two quantities
+        or two amounts are refused, since counting both is wrong whichever is
+        right. For any other difference both are kept, with a warning that the
+        totals may count the transaction twice.
         """
-        sources: dict[tuple[str, tuple[object, ...]], set[Path]] = defaultdict(set)
+        rows: dict[tuple[str, tuple[object, ...]], list[Trading212Transaction]] = (
+            defaultdict(list)
+        )
         for fingerprint, group in groups.items():
             for row in group:
                 if row.transaction_id:
-                    sources[row.transaction_id, fingerprint].add(_source_file(row))
+                    rows[row.transaction_id, fingerprint].append(row)
 
         by_id: dict[str, list[tuple[object, ...]]] = defaultdict(list)
-        for transaction_id, fingerprint in sources:
+        for transaction_id, fingerprint in rows:
             by_id[transaction_id].append(fingerprint)
 
         for transaction_id, fingerprints in by_id.items():
@@ -1509,12 +1516,30 @@ class Trading212Parser(BaseDirParser[BrokerTransaction]):
                 # and a reused ID does not.
                 if first[:2] != second[:2]:
                     continue
-                files = sources[transaction_id, first]
-                others = sources[transaction_id, second]
+                one = rows[transaction_id, first][0]
+                other = rows[transaction_id, second][0]
+                files = {_source_file(row) for row in rows[transaction_id, first]}
+                others = {_source_file(row) for row in rows[transaction_id, second]}
                 if files & others:
                     # One export lists both, so they are separate rows rather
                     # than two accounts of one row.
                     continue
+                # The two halves of a reorganisation can share an ID, and their
+                # counts always differ. Pairing them checks their figures.
+                if not one.is_split_half and (
+                    one.quantity,
+                    one.amount,
+                    one.currency,
+                    one.converted,
+                ) != (other.quantity, other.amount, other.currency, other.converted):
+                    raise _split_error(
+                        other,
+                        f"Transaction ID {transaction_id} has a different number "
+                        f"of shares or a different amount at {one.where()}. "
+                        "cgt-calc cannot tell which is right, and counting both "
+                        "would count one transaction twice. Replace both files "
+                        "with new exports covering the same dates.",
+                    )
                 LOGGER.warning(
                     "Transaction ID %s is described differently by %s. Both "
                     "rows were kept, so totals may count this transaction "

@@ -2492,6 +2492,7 @@ def _trade_row(
     action: str = "Market buy",
     total: str = "-10.00",
     header: list[str] | None = None,
+    overrides: Mapping[str | Trading212Column, str] | None = None,
 ) -> list[str]:
     """One buy of FOO, identical in every field the merge compares."""
     columns = header if header is not None else HEADER_2024
@@ -2516,6 +2517,7 @@ def _trade_row(
             Trading212Column.TOTAL: total,
             Trading212Column.CURRENCY_TOTAL: "GBP",
             Trading212Column.TRANSACTION_ID: transaction_id,
+            **(overrides or {}),
         },
     )
 
@@ -3055,23 +3057,134 @@ def test_conflicting_fractions_take_the_earliest(tmp_path: Path) -> None:
     assert _fractions(Trading212Parser.load_from_dir(other)) == [100000]
 
 
+def test_a_transaction_named_differently_by_two_exports_counts_once(
+    tmp_path: Path,
+) -> None:
+    """Past trades appear under the ticker and name a share has at export time.
+
+    The first export predates the change from FB to META and the second does
+    not, and both report the first purchase. Counted once, the holding is
+    10 shares for 1,000.00 and 10 for 2,000.00: 20 for 3,000.00. Selling 10
+    for 2,500.00 uses 10 / 20 x 3,000.00 = 1,500.00 of cost, a gain of
+    1,000.00, and leaves 10. Counted twice, it would be 30 shares for 4,000.00
+    and a gain of 2,500.00 - 1,333.33 = 1,166.67, leaving 20.
+    """
+    before: Mapping[str | Trading212Column, str] = {
+        Trading212Column.TICKER: "FB",
+        Trading212Column.NAME: "Facebook",
+    }
+    after: Mapping[str | Trading212Column, str] = {
+        Trading212Column.TICKER: "META",
+        Trading212Column.NAME: "Meta Platforms",
+    }
+
+    def trade(
+        name: Mapping[str | Trading212Column, str],
+        time: str,
+        transaction_id: str,
+        price: str,
+        total: str,
+        action: str = "Market buy",
+    ) -> list[str]:
+        return _trade_row(
+            time,
+            transaction_id,
+            action=action,
+            total=total,
+            overrides={
+                **name,
+                Trading212Column.ISIN: "US30303M1027",
+                Trading212Column.NO_OF_SHARES: "10",
+                Trading212Column.PRICE_PER_SHARE: price,
+            },
+        )
+
+    folder = _prepare_files(
+        tmp_path,
+        {
+            "a.csv": _export(
+                trade(before, "2022-05-03 10:00:00", "buy-1", "100.00", "1000.00")
+            ),
+            "b.csv": _export(
+                trade(after, "2022-05-03 10:00:00", "buy-1", "100.00", "1000.00"),
+                trade(after, "2022-07-01 10:00:00", "buy-2", "200.00", "2000.00"),
+                trade(
+                    after,
+                    "2022-09-01 10:00:00",
+                    "sell-1",
+                    "250.00",
+                    "2500.00",
+                    "Market sell",
+                ),
+            ),
+        },
+    )
+    cmd = build_cmd(
+        "--year",
+        "2022",
+        "--trading212-dir",
+        str(folder),
+        "--no-report",
+        "--no-balance-check",
+    )
+
+    result = run_cli(cmd)
+
+    assert stderr_alerts(result.stderr) == []
+    assert "Final portfolio\n  META: 10.00\n" in result.stdout
+    assert re.search(r"Allowable costs:\s+£1,500\.00\n", result.stdout)
+    assert re.search(r"Total gain:\s+£1,000\.00\n", result.stdout)
+
+
+def test_a_dividend_named_differently_by_two_exports_counts_once(
+    tmp_path: Path,
+) -> None:
+    """Trading 212 gives a dividend no ID, so only its details can match it."""
+    folder = _prepare_files(
+        tmp_path,
+        {
+            name: _export(
+                _trade_row(
+                    "2024-01-01 10:00:00",
+                    action="Dividend (Ordinary)",
+                    total="10.00",
+                    overrides={Trading212Column.NAME: security},
+                )
+            )
+            for name, security in (("a.csv", "Foo Inc"), ("b.csv", "Foo Group"))
+        },
+    )
+
+    (dividend,) = Trading212Parser.load_from_dir(folder)
+
+    assert dividend.action is ActionType.DIVIDEND
+    assert dividend.amount == Decimal("10.00")
+
+
 # ----- conflicting descriptions of one ID -----
 
 
 def test_restated_row_keeps_both_and_warns(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """One ID, one instant, one action, two different amounts.
+    """One ID, one instant, one action and one total, but a different fee.
 
     That is an export restating a row another still reports the old way.
     Neither can be preferred, so both are kept and the double count is
     announced rather than left to be found in the totals.
     """
+    restated: Mapping[str | Trading212Column, str] = {
+        Trading212Column.PRICE_PER_SHARE: "9.50",
+        Trading212Column.TRANSACTION_FEE: "0.50",
+        Trading212Column.CURRENCY_TRANSACTION_FEE: "GBP",
+    }
     folder = _prepare_files(
         tmp_path,
         {
             "a.csv": _export(_trade_row("2024-01-01 10:00:00", "X")),
-            "b.csv": _export(_trade_row("2024-01-01 10:00:00", "X", total="-11.00")),
+            "b.csv": _export(
+                _trade_row("2024-01-01 10:00:00", "X", overrides=restated)
+            ),
         },
     )
     with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
@@ -3084,73 +3197,127 @@ def test_restated_row_keeps_both_and_warns(
 
 
 @pytest.mark.parametrize(
-    ("column", "value", "copies"),
+    "restated",
+    [
+        pytest.param(
+            {
+                Trading212Column.NO_OF_SHARES: "2.0000000000",
+                Trading212Column.PRICE_PER_SHARE: "5.00",
+            },
+            id="quantity",
+        ),
+        pytest.param(
+            {
+                Trading212Column.TOTAL: "-11.00",
+                Trading212Column.PRICE_PER_SHARE: "11.00",
+            },
+            id="amount",
+        ),
+        pytest.param({Trading212Column.CURRENCY_TOTAL: "EUR"}, id="currency"),
+    ],
+)
+def test_one_id_with_two_quantities_or_amounts_is_refused(
+    tmp_path: Path, restated: Mapping[str | Trading212Column, str]
+) -> None:
+    """Counting both rows is wrong whichever export is right."""
+    folder = _prepare_files(
+        tmp_path,
+        {
+            "a.csv": _export(_trade_row("2024-01-01 10:00:00", "X")),
+            "b.csv": _export(
+                _trade_row("2024-01-01 10:00:00", "X", overrides=restated)
+            ),
+        },
+    )
+
+    with pytest.raises(ParsingError) as error:
+        Trading212Parser.load_from_dir(folder)
+
+    message = str(error.value)
+    assert (
+        "Transaction ID X has a different number of shares or a different amount at"
+        in message
+    )
+    assert f"{folder / 'a.csv'}, row 2" in message
+    assert f"{folder / 'b.csv'}, row 2" in message
+
+
+def _conversion_exports(
+    tmp_path: Path, restated: Mapping[str | Trading212Column, str]
+) -> Path:
+    """Two exports of one conversion, of which the second prints `restated`."""
+    unchanged: Mapping[str | Trading212Column, str] = {}
+    return _prepare_files(
+        tmp_path,
+        {
+            name: _export(
+                _make_conversion_row(
+                    HEADER_2026,
+                    "-0.10",
+                    overrides={Trading212Column.CURRENCY_TOTAL: "EUR", **overrides},
+                ),
+                header=HEADER_2026,
+            )
+            for name, overrides in (("a.csv", unchanged), ("b.csv", restated))
+        },
+    )
+
+
+def test_two_exports_of_a_conversion_are_one_however_a_figure_is_printed(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """50.00 and 50.0000000000 are one amount: a fee and two cash rows, once."""
+    folder = _conversion_exports(
+        tmp_path, {Trading212Column.CURRENCY_CONVERSION_FROM_AMOUNT: "50.0000000000"}
+    )
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+        transactions = Trading212Parser.load_from_dir(folder)
+
+    assert len(transactions) == 3
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize(
+    ("column", "value"),
     [
         pytest.param(
             Trading212Column.CURRENCY_CONVERSION_FROM_AMOUNT,
-            "50.0000000000",
-            1,
-            id="the same amount printed to more places",
-        ),
-        pytest.param(
-            Trading212Column.CURRENCY_CONVERSION_FROM_AMOUNT,
             "55.00",
-            2,
             id="another amount taken",
         ),
         pytest.param(
             Trading212Column.CURRENCY_CURRENCY_CONVERSION_FROM_AMOUNT,
             "USD",
-            2,
             id="another currency taken",
         ),
         pytest.param(
             Trading212Column.CURRENCY_CONVERSION_TO_AMOUNT,
             "60.00",
-            2,
             id="another amount received",
         ),
         pytest.param(
             Trading212Column.CURRENCY_CURRENCY_CONVERSION_TO_AMOUNT,
             "CHF",
-            2,
             id="another currency received",
         ),
     ],
 )
-def test_two_exports_of_a_conversion_are_one_only_if_its_amounts_agree(
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-    column: Trading212Column,
-    value: str,
-    copies: int,
+def test_two_exports_of_a_conversion_that_disagree_on_its_amounts_are_refused(
+    tmp_path: Path, column: Trading212Column, value: str
 ) -> None:
-    """The cash is read from the amounts converted, so they decide whether two rows are one.
+    """The cash is read from the amounts converted, and the fee is the same.
 
-    One export says 50.00 GBP became 58.00 EUR. A second that agrees is the
-    same conversion, however it prints a figure. One that differs in either
-    amount or either currency is a restated row: both are kept, each with its
-    fee and its two cash rows, and the double count is announced.
+    One export says 50.00 GBP became 58.00 EUR and the other disagrees about
+    either amount or either currency, so the total alone would not show it.
     """
-    unchanged: Mapping[str | Trading212Column, str] = {}
-    changed: Mapping[str | Trading212Column, str] = {column: value}
-    files = {
-        name: _export(
-            _make_conversion_row(
-                HEADER_2026,
-                "-0.10",
-                overrides={Trading212Column.CURRENCY_TOTAL: "EUR", **overrides},
-            ),
-            header=HEADER_2026,
-        )
-        for name, overrides in (("a.csv", unchanged), ("b.csv", changed))
-    }
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
-        transactions = Trading212Parser.load_from_dir(_prepare_files(tmp_path, files))
+    folder = _conversion_exports(tmp_path, {column: value})
 
-    assert len(transactions) == 3 * copies
-    described_twice = "Transaction ID conversion-1 is described differently"
-    assert (described_twice in caplog.text) is (copies == 2)
+    with pytest.raises(
+        ParsingError,
+        match="Transaction ID conversion-1 has a different number of shares or a "
+        "different amount",
+    ):
+        Trading212Parser.load_from_dir(folder)
 
 
 def test_reused_id_across_buy_and_sell_does_not_warn(
@@ -3167,6 +3334,35 @@ def test_reused_id_across_buy_and_sell_does_not_warn(
         transactions = Trading212Parser.load_from_dir(folder)
 
     assert len(transactions) == 2
+    assert caplog.text == ""
+
+
+def test_a_buy_and_sell_sharing_an_id_may_be_in_different_files(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The figures differ because they are two transactions, not one restated.
+
+    Exports cut by tax year put a buy and its closing sell in different files.
+    Both are given the same second here, so only the action tells them apart.
+    """
+    folder = _prepare_files(
+        tmp_path,
+        {
+            "a.csv": _export(_trade_row("2024-01-01 10:00:00", "X")),
+            "b.csv": _export(
+                _trade_row(
+                    "2024-01-01 10:00:00", "X", action="Market sell", total="12.00"
+                )
+            ),
+        },
+    )
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+        transactions = Trading212Parser.load_from_dir(folder)
+
+    assert [transaction.action for transaction in transactions] == [
+        ActionType.BUY,
+        ActionType.SELL,
+    ]
     assert caplog.text == ""
 
 
