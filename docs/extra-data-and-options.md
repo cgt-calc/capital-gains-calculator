@@ -58,21 +58,23 @@ date needs another currency, cgt-calc downloads the month and saves the other cu
 row. To go back to HMRC's rate, remove the row: on the next run cgt-calc downloads HMRC's rate and
 saves it in the row's place.
 
-The rates are HMRC's as published, and cgt-calc cannot tell when HMRC's own figure is wrong. HMRC's
-tables give some less common currencies another currency's rate, for example the Georgian lari at
-the Russian rouble's rate until September 2013 and the Liberian dollar at the US dollar's. For a
-transaction in a currency like these, compare HMRC's rate with another source and add your own row
-if it is wrong. From February 2015 to April 2016 HMRC's rate cannot be replaced.
+The rates are HMRC's as published, and cgt-calc cannot tell when HMRC's own figure is wrong:
+
+- **Some less common currencies have another currency's rate**, for example the Georgian lari the
+    Russian rouble's until September 2013, the Liberian dollar the US dollar's, and the Tongan
+    pa'anga the Australian dollar's in nearly every month.
+- **A few figures look like slips.** For November 2020 HMRC has 274769 São Tomé dobras (STD) per £1,
+    about ten times its rate for the months before and after.
+
+For a transaction in a currency like these, compare HMRC's rate with another source and add your own
+row if it is wrong. From February 2015 to April 2016 HMRC's rate cannot be replaced.
 
 HMRC published two different figures for seven rates in March and April 2019, and cgt-calc uses the
 ones on GOV.UK. The year's file lists all seven at the top:
 [`2019.csv`](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/resources/hmrc_exchange_rates/2019.csv).
-
-- **If an earlier version of cgt-calc saved the other figure in your file**, that row is still used,
-    with the warning above. For the Brazilian real in April 2019 it is 439943 per £1, where GOV.UK
-    has 4.9943. Remove the row to use the GOV.UK figure.
-- **For the Tongan pa'anga (TOP)**, compare the rate with another source: both GOV.UK figures are
-    about 60% higher than HMRC's rates for the months before and after.
+If an earlier version of cgt-calc saved the other figure in your file, that row is still used, with
+the warning above. For the Brazilian real in April 2019 it is 439943 per £1, where GOV.UK has
+4.9943. Remove the row to use the GOV.UK figure.
 
 #### Missing rates
 
@@ -83,11 +85,11 @@ cgt-calc stops and names the currency and date when it has no rate for a transac
     Russian rouble as RUR, the Turkish lira as TRL and the Mexican peso as MXV until December 2009,
     and the Romanian leu as ROL until February 2009. A few rows have no code at all, such as the
     Romanian leu in January 2010.
-- **A currency and month for which HMRC's documents disagree or cannot be read**, so the rate HMRC
-    applied cannot be told. There are 44, including the Mexican peso in December 2009 under both of
-    HMRC's codes (MXV, MXN). The others are minor currencies, mostly the UAE dirham (AED), the East
-    Caribbean dollar (XCD) and the CFA and CFP francs (XOF, XPF) in some months from 2006 to 2013.
-    Each year's file lists its own at the top, as in
+- **A currency and month up to 2014 for which HMRC's documents disagree or cannot be read**, so the
+    rate HMRC applied cannot be told. There are 44, including the Mexican peso in December 2009
+    under both of HMRC's codes (MXV, MXN). The others are minor currencies, mostly the UAE dirham
+    (AED), the East Caribbean dollar (XCD) and the CFA and CFP francs (XOF, XPF) in some months from
+    2006 to 2013. Each year's file lists its own at the top, as in
     [`2009.csv`](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/resources/hmrc_exchange_rates/2009.csv).
 
 To continue, add a row to the file yourself: the transaction's date in the `month` column, the
@@ -115,7 +117,7 @@ HMRC's own figure for the date keeps the transaction in line with the rest of th
 - Before April 2002, the Bank of England publishes
     [daily spot exchange rates against sterling](https://www.bankofengland.co.uk/boeapps/database/Rates.asp?into=GBP).
 
-HMRC's rates up to 2014 are kept in the UK Government Web Archive:
+HMRC's older rates are kept in the UK Government Web Archive:
 
 - **April 2002 to 2007:** open
     [HMRC's exchange rates for 2007](https://webarchive.nationalarchives.gov.uk/ukgwa/20110202145605/http://customs.hmrc.gov.uk/channelsPortalWebApp/channelsPortalWebApp.portal?_nfpb=true&_pageLabel=pageImport_RatesCodesTools&id=EXRATES_2007&columns=1)
@@ -125,9 +127,12 @@ HMRC's rates up to 2014 are kept in the UK Government Web Archive:
     [HMRC's exchange rates for 2009](https://webarchive.nationalarchives.gov.uk/ukgwa/20141203171558/http://customs.hmrc.gov.uk/channelsPortalWebApp/channelsPortalWebApp.portal?_nfpb=true&_pageLabel=pageImport_RatesCodesTools&id=EXRATES_2009&columns=1)
     and choose “Rates of Exchange for Customs and VAT purposes” for the month. For another year,
     change `EXRATES_2009` in the address to that year.
+- **May 2016 to 2020:** open
+    [HMRC's exchange rates for 2019](https://webarchive.nationalarchives.gov.uk/ukgwa/20231005202717/https://www.gov.uk/government/publications/hmrc-exchange-rates-for-2019-monthly)
+    and choose the month's file. For another year, change `2019` in the address to that year.
 
-A month's table gives a “Date of change” and “New rate” where HMRC changed a rate during the month,
-and its “Weekly Rates of Exchange amendments” list every change.
+Up to 2014, a month's table gives a “Date of change” and “New rate” where HMRC changed a rate during
+the month, and its “Weekly Rates of Exchange amendments” list every change.
 
 ### Temporary cache files
 

@@ -142,7 +142,7 @@ def test_a_missing_exchange_rate_keeps_its_own_message(tmp_path: Path) -> None:
     """With the option, a GBP row needs the other currency's rate to be added.
 
     HMRC has no rate for VES in June 2010, the bolivar soberano dating from
-    2018, and rates before February 2015 are never downloaded. The stop is
+    2018, and rates before January 2021 are never downloaded. The stop is
     the missing rate, not a clash of currencies the option already accepts.
     """
     err = _refused(

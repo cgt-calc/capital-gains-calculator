@@ -120,6 +120,7 @@ DFNS
 DictReader
 DictReader's
 dirham
+dobras
 dprint
 DT14005
 DWS
@@ -336,6 +337,7 @@ SA106
 SAIM5210
 SI
 SalePrice
+São
 Schwab
 schwab
 Schwab's
@@ -377,6 +379,7 @@ subrow
 tablefinder
 TCGA
 TL0
+Tomé
 toml
 Trading212
 trading212
