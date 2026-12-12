@@ -28,14 +28,12 @@ a normal calculation.
 
 cgt-calc converts other currencies to pounds at HMRC's monthly exchange rates.
 
-- **April 2002 to April 2016:** the rates come with cgt-calc. In those years HMRC also changed some
-    rates during the month, and each change is used from the day it applied. For example, the US
-    dollar rate for November 2008 was 1.6336 until the 18th and 1.5047 from the 19th.
-- **May 2016 onwards:** cgt-calc downloads each month's rates, from
-    [HMRC's legacy service](https://webarchive.nationalarchives.gov.uk/ukgwa/20261103184148/https://www.hmrc.gov.uk/softwaredevelopers/2020-exrates.html)
-    up to 2020 and from the
-    [UK Trade Tariff API](https://www.trade-tariff.service.gov.uk/exchange_rates) for 2021 onwards.
-    It saves them to `out/exchange_rates.csv`.
+- **April 2002 to December 2020:** the rates come with cgt-calc. Until April 2016 HMRC also changed
+    some rates during the month, and each change is used from the day it applied. For example, the
+    US dollar rate for November 2008 was 1.6336 until the 18th and 1.5047 from the 19th.
+- **January 2021 onwards:** cgt-calc downloads each month's rates from the
+    [UK Trade Tariff API](https://www.trade-tariff.service.gov.uk/exchange_rates) and saves them to
+    `out/exchange_rates.csv`.
 
 Use `--exchange-rates-file` to select another file in the same format. An empty value disables the
 cache. Keep the completed file with the report to preserve the exchange rates used. cgt-calc may add
@@ -45,27 +43,36 @@ such as Yahoo Finance prices.
 
 #### Rates you add or change
 
-A row in the exchange rates file for a date from April 2002 to April 2016 is compared with the rate
-that comes with cgt-calc. Where the two differ, cgt-calc prints a warning naming the row and HMRC's
-rate, on every run until you remove the row:
+A row in the exchange rates file for a date from April 2002 to December 2020 is compared with the
+rate that comes with cgt-calc. Where the two differ, cgt-calc prints a warning naming the row and
+HMRC's rate, on every run until you remove the row:
 
-- **Before February 2015** it uses your row. Nothing could be downloaded for those dates, so the row
-    is one you typed in. Check it against HMRC's rate in the warning: a row typed from a month's
-    table can miss a change HMRC made during the month.
+- **Before February 2015 and from May 2016** it uses your row. Check it against HMRC's rate in the
+    warning: before May 2016, a row typed from a month's table can miss a change HMRC made during
+    the month.
 - **From February 2015 to April 2016** it uses HMRC's rate. A file written by an earlier version of
     cgt-calc can hold such rows, because it saved the rate from before HMRC's change.
 
-A row you add for a date from May 2016 is used as it stands, without a comparison. When that date
-needs another currency, cgt-calc downloads the month and saves the other currencies beside your row.
-To go back to HMRC's rate, remove the row: on the next run cgt-calc downloads HMRC's rate and saves
-it in the row's place.
+A row you add for a date from January 2021 is used as it stands, without a comparison. When that
+date needs another currency, cgt-calc downloads the month and saves the other currencies beside your
+row. To go back to HMRC's rate, remove the row: on the next run cgt-calc downloads HMRC's rate and
+saves it in the row's place.
 
 The rates are HMRC's as published, and cgt-calc cannot tell when HMRC's own figure is wrong. HMRC's
 tables give some less common currencies another currency's rate, for example the Georgian lari at
 the Russian rouble's rate until September 2013 and the Liberian dollar at the US dollar's. For a
-transaction in a currency like these before February 2015, compare HMRC's rate with another source
-and add your own row if it is wrong. From February 2015 to April 2016 HMRC's rate cannot be
-replaced.
+transaction in a currency like these, compare HMRC's rate with another source and add your own row
+if it is wrong. From February 2015 to April 2016 HMRC's rate cannot be replaced.
+
+HMRC published two different figures for seven rates in March and April 2019, and cgt-calc uses the
+ones on GOV.UK. The year's file lists all seven at the top:
+[`2019.csv`](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/resources/hmrc_exchange_rates/2019.csv).
+
+- **If an earlier version of cgt-calc saved the other figure in your file**, that row is still used,
+    with the warning above. For the Brazilian real in April 2019 it is 439943 per £1, where GOV.UK
+    has 4.9943. Remove the row to use the GOV.UK figure.
+- **For the Tongan pa'anga (TOP)**, compare the rate with another source: both GOV.UK figures are
+    about 60% higher than HMRC's rates for the months before and after.
 
 #### Missing rates
 
@@ -89,10 +96,10 @@ Offshore yuan (CNH) is converted at the CNY rate, so enter it as CNY. If the fil
 yet, start it with the header line `month,currency,rate`. The header names each column once, in any
 order and letter case, and nothing else; each row gives its values in the header's order.
 
-For a date from May 2016, cgt-calc also stops when HMRC's rates cannot be downloaded, and says why.
-Try again later first. Adding the rate yourself works too: read it from the HMRC pages linked under
-“May 2016 onwards” above. Each run stops at the first date and currency without a row, though, so a
-history with many dates needs as many rows before it completes.
+For a date from January 2021, cgt-calc also stops when HMRC's rates cannot be downloaded, and says
+why. Try again later first. Adding the rate yourself works too: read it from the page linked under
+“January 2021 onwards” above. Each run stops at the first date and currency without a row, though,
+so a history with many dates needs as many rows before it completes.
 
 #### Finding historical rates
 

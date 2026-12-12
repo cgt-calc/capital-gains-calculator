@@ -249,6 +249,7 @@ OptionType
 OSError
 OTGLY
 P60
+pa'anga
 Palo
 ParsingError
 pdf

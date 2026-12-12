@@ -60,11 +60,11 @@ def is_comment(line: str) -> bool:
     return line.lstrip().startswith("#")
 
 
-NEW_ENDPOINT_FROM_YEAR: Final = 2021
-# The first month HMRC's legacy endpoint has a file for at the address used.
-# Nothing is asked for an earlier date, and a row in the rates file for one was
-# typed in: no download wrote it.
-FIRST_DOWNLOADED_RATES_MONTH: Final = dt.date(2015, 2, 1)
+# Earlier versions downloaded HMRC's monthly files from February 2015, and those
+# never showed the changes HMRC made during a month, the last in April 2016. A
+# row on file for these dates can be such a download.
+STALE_DOWNLOADS_FROM: Final = dt.date(2015, 2, 1)
+STALE_DOWNLOADS_BEFORE: Final = dt.date(2016, 5, 1)
 
 type _StartingRates = dict[dt.date, Decimal]
 
@@ -340,17 +340,10 @@ class CurrencyConverter:
         """Download the month's rates for `date`; `currency` is the one wanted."""
         month = f"{date:%Y-%m}"
         LOGGER.info("Fetching HMRC exchange rates for %s...", month)
-        # Pre 2021 we need to use the old HMRC endpoint
-        if date.year < NEW_ENDPOINT_FROM_YEAR:
-            url = (
-                "https://www.hmrc.gov.uk/softwaredevelopers/rates/"
-                f"exrates-monthly-{date:%m%y}.xml"
-            )
-        else:
-            url = (
-                "https://www.trade-tariff.service.gov.uk/uk/api/"
-                f"exchange_rates/files/monthly_xml_{month}.xml"
-            )
+        url = (
+            "https://www.trade-tariff.service.gov.uk/uk/api/"
+            f"exchange_rates/files/monthly_xml_{month}.xml"
+        )
         advice = "Try again later, or add the rate to " + rates_file_row(
             currency, date, self.exchange_rates_file
         )
@@ -439,13 +432,13 @@ class CurrencyConverter:
         on_file = self.cache.get(date, {}).get(currency)
         if on_file is None or on_file == shipped:
             return shipped
-        # A row on file that differs from the shipped rate. Before February
-        # 2015 it was typed in, perhaps to match a return already made, so it
-        # is used. From then on the file is also the cache of what was
-        # downloaded, and the download never showed a change HMRC made during
-        # a month: the row is stale, and HMRC's rate is used. Either way the
-        # row is named once, with HMRC's rate, so it can be checked or removed.
-        typed = date < FIRST_DOWNLOADED_RATES_MONTH
+        # A row on file that differs from the shipped rate is taken as typed in,
+        # perhaps to match a return already made, so it is used. The exception
+        # is a date whose row can be a download that missed a change HMRC made
+        # during the month: that row is stale, and HMRC's rate is used. Either
+        # way the row is named once, with HMRC's rate, so it can be checked or
+        # removed.
+        typed = not STALE_DOWNLOADS_FROM <= date < STALE_DOWNLOADS_BEFORE
         if (date, currency) not in self._reported:
             self._reported.add((date, currency))
             row = (self.exchange_rates_file, on_file, currency, date, shipped)
@@ -469,15 +462,10 @@ class CurrencyConverter:
         """Get a rate from the rates file, downloading the month if it lacks one."""
         # The test is for the currency, not the date: a row typed in for one
         # currency leaves the date's other currencies to be downloaded.
-        # At the address used, HMRC serves no file for a month before February
-        # 2015, and a month that ships is never downloaded: the download could
-        # add no currency, and would only put the rates the month opened with
-        # on file, to be overruled the next time they are read.
-        month = date.replace(day=1)
+        # HMRC's service has no month of a year that ships, nor any earlier one.
         if (
             currency not in self.cache.get(date, {})
-            and date >= FIRST_DOWNLOADED_RATES_MONTH
-            and month not in self._shipped_rates(date.year)
+            and date.year >= SHIPPED_RATES_YEARS.stop
         ):
             self._query_hmrc_api(date, currency)
         if currency not in self.cache.get(date, {}):
