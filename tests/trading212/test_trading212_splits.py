@@ -1847,7 +1847,11 @@ def test_a_chain_of_near_misses_does_not_grow_one_candidate_group(
 
 
 def _trade_between_halves(
-    header: list[str], *, time: str = "2026-02-02 07:44:13.500"
+    header: list[str],
+    *,
+    time: str = "2026-02-02 07:44:13.500",
+    name: str = "Foo Company",
+    transaction_id: str = "mid",
 ) -> list[str]:
     """Return a buy of the reorganised holding, stamped at `time`."""
     return _make_row(
@@ -1856,14 +1860,14 @@ def _trade_between_halves(
             Trading212Column.ACTION: "Market buy",
             Trading212Column.TIME: time,
             Trading212Column.TICKER: "FOO",
-            Trading212Column.NAME: "Foo Company",
+            Trading212Column.NAME: name,
             Trading212Column.ISIN: "US0000000002",
             Trading212Column.NO_OF_SHARES: "1.0000000000",
             Trading212Column.PRICE_PER_SHARE: "90.00",
             Trading212Column.CURRENCY_PRICE_PER_SHARE: "GBP",
             Trading212Column.TOTAL: "-90.00",
             Trading212Column.CURRENCY_TOTAL: "GBP",
-            Trading212Column.TRANSACTION_ID: "mid",
+            Trading212Column.TRANSACTION_ID: transaction_id,
         },
     )
 
@@ -1919,8 +1923,16 @@ def test_halves_from_two_exports_do_not_form_one_event(tmp_path: Path) -> None:
     assert "Stock split close" in str(combined.value)
 
 
+@pytest.mark.parametrize(
+    ("transaction_id", "name"),
+    [
+        pytest.param("mid", "Foo Company", id="one ID and name"),
+        pytest.param("", "Foo Company", id="one name and no ID"),
+        pytest.param("mid", "Foo Group", id="one ID and two names"),
+    ],
+)
 def test_a_disagreed_trade_timestamp_is_not_erased_by_a_merge(
-    tmp_path: Path,
+    tmp_path: Path, transaction_id: str, name: str
 ) -> None:
     """Both exports' stamps for one trade have to reach the split check.
 
@@ -1946,17 +1958,20 @@ def test_a_disagreed_trade_timestamp_is_not_erased_by_a_merge(
         ),
     ]
 
-    def export(trade_time: str) -> list[list[str]]:
-        return [header, *halves, _trade_between_halves(header, time=trade_time)]
+    def export(trade_time: str, security: str) -> list[list[str]]:
+        trade = _trade_between_halves(
+            header, time=trade_time, name=security, transaction_id=transaction_id
+        )
+        return [header, *halves, trade]
 
-    between = export("2026-02-02 07:44:13.500")
-    before = export("2026-02-02 07:44:13.100")
+    between = export("2026-02-02 07:44:13.500", "Foo Company")
+    before = export("2026-02-02 07:44:13.100", name)
 
-    for name, rows, refuses in (
+    for label, rows, refuses in (
         ("between", between, True),
         ("before", before, False),
     ):
-        folder = tmp_path / name
+        folder = tmp_path / label
         folder.mkdir()
         if refuses:
             with pytest.raises(ParsingError):
@@ -1975,6 +1990,43 @@ def test_a_disagreed_trade_timestamp_is_not_erased_by_a_merge(
     # one it turned on or the error points at a stamp that looks fine.
     assert "also reported as" in message
     assert "07:44:13.500" in message
+
+
+def test_a_timestamp_reaches_the_split_check_through_a_renamed_copy(
+    tmp_path: Path,
+) -> None:
+    """The stamp between the halves comes from a copy without an ID.
+
+    That copy matches the first export by name, and the first export matches
+    the second by ID. Matching by ID must not replace what matching by name
+    found. The two exports that place the trade before the halves load alone.
+    """
+    halves = [
+        close_row(time="2026-02-02 07:44:13.200"),
+        open_row(time="2026-02-02 07:44:13.800"),
+    ]
+    before = "2026-02-02 07:44:13.100"
+    between = "2026-02-02 07:44:13.500"
+
+    def export(time: str, name: str, transaction_id: str) -> list[list[str]]:
+        trade = _trade_between_halves(
+            HEADER_2026, time=time, name=name, transaction_id=transaction_id
+        )
+        return [HEADER_2026, *halves, trade]
+
+    files = {
+        "a.csv": export(before, "Foo Company", "mid"),
+        "b.csv": export(before, "Foo Group", "mid"),
+    }
+    agreed = tmp_path / "agreed"
+    agreed.mkdir()
+    assert load(agreed, files)
+
+    disputed = tmp_path / "disputed"
+    disputed.mkdir()
+    files["c.csv"] = export(between, "Foo Company", "")
+    with pytest.raises(ParsingError, match="stamped at or between the two halves"):
+        load(disputed, files)
 
 
 def test_the_same_event_in_two_exports_still_combines(tmp_path: Path) -> None:

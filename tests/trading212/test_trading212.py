@@ -3060,14 +3060,18 @@ def test_conflicting_fractions_take_the_earliest(tmp_path: Path) -> None:
 def test_a_transaction_named_differently_by_two_exports_counts_once(
     tmp_path: Path,
 ) -> None:
-    """Past trades appear under the ticker and name a share has at export time.
+    """Two exports of one purchase, with one ID, label the security differently.
 
-    The first export predates the change from FB to META and the second does
-    not, and both report the first purchase. Counted once, the holding is
-    10 shares for 1,000.00 and 10 for 2,000.00: 20 for 3,000.00. Selling 10
-    for 2,500.00 uses 10 / 20 x 3,000.00 = 1,500.00 of cost, a gain of
-    1,000.00, and leaves 10. Counted twice, it would be 30 shares for 4,000.00
-    and a gain of 2,500.00 - 1,333.33 = 1,166.67, leaving 20.
+    Facebook took the name Meta Platforms in October 2021 and changed its
+    ticker from FB to META in June 2022. Here the first export has the old
+    name and ticker and the second the new ones. Both report the purchase of
+    September 2021.
+
+    Counted once, the holding is 10 shares for 1,000.00 and 10 for 2,000.00:
+    20 for 3,000.00. Selling 10 for 2,500.00 uses 10 / 20 x 3,000.00 =
+    1,500.00 of cost, a gain of 1,000.00, and leaves 10. Counted twice, it
+    would be 30 shares for 4,000.00 and a gain of 2,500.00 - 1,333.33 =
+    1,166.67, leaving 20.
     """
     before: Mapping[str | Trading212Column, str] = {
         Trading212Column.TICKER: "FB",
@@ -3103,10 +3107,10 @@ def test_a_transaction_named_differently_by_two_exports_counts_once(
         tmp_path,
         {
             "a.csv": _export(
-                trade(before, "2022-05-03 10:00:00", "buy-1", "100.00", "1000.00")
+                trade(before, "2021-09-03 10:00:00", "buy-1", "100.00", "1000.00")
             ),
             "b.csv": _export(
-                trade(after, "2022-05-03 10:00:00", "buy-1", "100.00", "1000.00"),
+                trade(after, "2021-09-03 10:00:00", "buy-1", "100.00", "1000.00"),
                 trade(after, "2022-07-01 10:00:00", "buy-2", "200.00", "2000.00"),
                 trade(
                     after,
@@ -3136,29 +3140,51 @@ def test_a_transaction_named_differently_by_two_exports_counts_once(
     assert re.search(r"Total gain:\s+£1,000\.00\n", result.stdout)
 
 
-def test_a_dividend_named_differently_by_two_exports_counts_once(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("exports", "copies"),
+    [
+        pytest.param([[("X", "Old")], [("X", "New")]], 1, id="one ID"),
+        pytest.param([[("", "Old")], [("", "New")]], 2, id="no ID"),
+        pytest.param([[("X", "Old")], [("", "New")]], 2, id="an ID in one export"),
+        pytest.param(
+            [[("X", "Old")], [("X", "New")], [("", "New")]],
+            1,
+            id="one ID, and no ID under a name already matched",
+        ),
+        pytest.param(
+            [[("X", "Old"), ("X", "Old")], [("X", "New")]],
+            2,
+            id="one ID listed twice by one export",
+        ),
+    ],
+)
+def test_only_a_shared_id_matches_rows_under_two_names(
+    tmp_path: Path, exports: list[list[tuple[str, str]]], copies: int
 ) -> None:
-    """Trading 212 gives a dividend no ID, so only its details can match it."""
+    """A name is ignored only between rows Trading 212 gives the same ID.
+
+    Every row is the same purchase apart from its ID and name. Without a
+    shared ID nothing else shows that two names are one security. The export
+    reporting the most rows still decides how many there were.
+    """
     folder = _prepare_files(
         tmp_path,
         {
-            name: _export(
-                _trade_row(
-                    "2024-01-01 10:00:00",
-                    action="Dividend (Ordinary)",
-                    total="10.00",
-                    overrides={Trading212Column.NAME: security},
+            f"{index}.csv": _export(
+                *(
+                    _trade_row(
+                        "2024-01-01 10:00:00",
+                        transaction_id,
+                        overrides={Trading212Column.NAME: name},
+                    )
+                    for transaction_id, name in rows
                 )
             )
-            for name, security in (("a.csv", "Foo Inc"), ("b.csv", "Foo Group"))
+            for index, rows in enumerate(exports)
         },
     )
 
-    (dividend,) = Trading212Parser.load_from_dir(folder)
-
-    assert dividend.action is ActionType.DIVIDEND
-    assert dividend.amount == Decimal("10.00")
+    assert len(Trading212Parser.load_from_dir(folder)) == copies
 
 
 # ----- conflicting descriptions of one ID -----

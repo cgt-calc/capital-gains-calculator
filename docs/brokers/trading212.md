@@ -55,8 +55,8 @@ it does not search subdirectories. Do not add unrelated CSV files, and make sure
 between date ranges. Overlapping exports are reconciled where they agree. If two exports give the
 same transaction different IDs, cgt-calc reads them as two separate fills and counts both.
 Reorganisation rows are refused rather than doubled when that happens, but an ordinary trade is not,
-so check the final portfolio against Trading 212 if you keep overlapping exports. If two exports
-give a transaction the same ID but different details, see
+so check the final portfolio and the dividends against Trading 212 if you keep overlapping exports.
+If two exports give a transaction the same ID but different details, see
 [A transaction is described differently by two exports](#a-transaction-is-described-differently-by-two-exports).
 
 You can compare the structure with this
@@ -636,17 +636,24 @@ the failing row for an unknown action.
 Two exports give the same Trading 212 transaction ID for what looks like the same transaction, at
 the same second and for the same action, but they disagree about its details. That normally means
 one export was taken after Trading 212 restated the transaction, for example after correcting a fee.
-A different company name alone is not a disagreement: cgt-calc counts that transaction once.
+A different company name alone is not a disagreement: cgt-calc counts that transaction once. This
+needs the shared ID. Trading 212 normally gives a dividend no ID, so a dividend that two exports
+show under different company names is counted twice, without a warning.
 
-cgt-calc cannot tell which version is right. What it does depends on what differs:
+For any other disagreement, cgt-calc cannot tell which version is right. What it does depends on
+what differs:
 
 - If the number of shares or an amount of money paid, received or converted differs, the run stops
     with `has a different number of shares or a different amount`.
-- If only another detail differs, such as the fee within the same total, cgt-calc keeps both and
-    warns you. Your totals may therefore count that transaction twice.
+- If only another detail that cgt-calc uses to match transactions differs, such as the fee within
+    the same total, it keeps both and warns you. Your totals may therefore count that transaction
+    twice.
+- If only a detail that is not used for matching differs, such as the notes, the transaction is
+    counted once.
 
-In either case, export the overlapping period again so that every file describes the transaction the
-same way, replace the older files, and run the calculation again.
+If the run stops or warns you, or a dividend is counted twice, export the overlapping period again
+so that every file describes the transaction the same way, replace the older files, and run the
+calculation again.
 
 ### A same-second warning about identical transactions appears
 

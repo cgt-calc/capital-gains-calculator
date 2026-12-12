@@ -832,9 +832,10 @@ class Trading212Transaction(BrokerTransaction):
         and the sell that closes it, so an ID tells rows apart within a group
         rather than forming one.
 
-        The name is absent too: an export appears to give a security the name
-        it has when the export is made, so two exports taken either side of a
-        rename can name one transaction differently.
+        The name is absent too, and `_deduplicate` compares it only between
+        rows that do not share an ID. An export appears to give a security the
+        name it has when the export is made, so two exports taken either side
+        of a rename can name one transaction differently.
 
         So are `price_foreign`, `currency_foreign`, `exchange_rate`, the
         withholding tax and `notes`. Keeping them would block a merge whenever
@@ -1340,27 +1341,32 @@ class Trading212Parser(BaseDirParser[BrokerTransaction]):
         groups: dict[tuple[object, ...], list[Trading212Transaction]] = defaultdict(
             list
         )
+        same_id: dict[tuple[str, tuple[object, ...]], list[Trading212Transaction]] = (
+            defaultdict(list)
+        )
         for row in transactions:
             transaction = _as_trading212(row)
             if transaction.is_split_half:
                 _read_split_half(transaction)
             elif transaction.action is ActionType.STOCK_SPLIT:
                 _check_split_has_no_money(transaction)
-            groups[transaction.recorded_fields()].append(transaction)
+            recorded = transaction.recorded_fields()
+            groups[recorded, transaction.description].append(transaction)
+            if transaction.transaction_id:
+                same_id[transaction.transaction_id, recorded].append(transaction)
 
         selected: set[Provenance] = set()
         for group in groups.values():
             selected.update(cls._select_group(group))
-            # The copies this group collapses into one can disagree below the
-            # second, and the survivor is chosen without regard to a
-            # reorganisation it might sit inside. Give every kept row the
-            # instants all of them stated, so the chronology check still sees
-            # the evidence the discarded copies carried.
-            instants = frozenset(row.datetime for row in group)
-            if len(instants) > 1:
-                for row in group:
-                    row.stated_instants = instants
-        cls._check_conflicting_content(groups)
+            cls._share_instants(group)
+        # Rows sharing an ID are one transaction whatever name each export
+        # gives the security, so count them again across the names. Without a
+        # shared ID, a different name still means a different transaction.
+        for copies in same_id.values():
+            selected.difference_update(_provenance(row) for row in copies)
+            selected.update(cls._select_group(copies))
+            cls._share_instants(copies)
+        cls._check_conflicting_content(same_id)
 
         # Filtering the original list rather than concatenating the groups
         # keeps the relative order of what survives, which matters because
@@ -1369,6 +1375,18 @@ class Trading212Parser(BaseDirParser[BrokerTransaction]):
         return [
             row for row in transactions if _provenance(_as_trading212(row)) in selected
         ]
+
+    @staticmethod
+    def _share_instants(group: list[Trading212Transaction]) -> None:
+        """Give every copy of a transaction the instants all of them stated.
+
+        The copies can disagree below the second, and the survivor is chosen
+        without regard to a reorganisation it might sit inside. The chronology
+        check still has to see the evidence the discarded copies carried.
+        """
+        instants = frozenset[datetime]().union(*(row.stated_instants for row in group))
+        for row in group:
+            row.stated_instants = instants
 
     @classmethod
     def _select_group(cls, group: list[Trading212Transaction]) -> set[Provenance]:
@@ -1484,7 +1502,7 @@ class Trading212Parser(BaseDirParser[BrokerTransaction]):
 
     @staticmethod
     def _check_conflicting_content(
-        groups: dict[tuple[object, ...], list[Trading212Transaction]],
+        rows: dict[tuple[str, tuple[object, ...]], list[Trading212Transaction]],
     ) -> None:
         """Refuse or report an ID that two exports describe differently.
 
@@ -1494,17 +1512,11 @@ class Trading212Parser(BaseDirParser[BrokerTransaction]):
         described two ways, which is one export restating a row another still
         reports the old way. Only re-exporting can settle it. Two quantities
         or two amounts are refused, since counting both is wrong whichever is
-        right. For any other difference both are kept, with a warning that the
-        totals may count the transaction twice.
-        """
-        rows: dict[tuple[str, tuple[object, ...]], list[Trading212Transaction]] = (
-            defaultdict(list)
-        )
-        for fingerprint, group in groups.items():
-            for row in group:
-                if row.transaction_id:
-                    rows[row.transaction_id, fingerprint].append(row)
+        right. For any other difference in the recorded fields both are kept,
+        with a warning that the totals may count the transaction twice.
 
+        `rows` holds the identified rows by ID and `recorded_fields`.
+        """
         by_id: dict[str, list[tuple[object, ...]]] = defaultdict(list)
         for transaction_id, fingerprint in rows:
             by_id[transaction_id].append(fingerprint)
