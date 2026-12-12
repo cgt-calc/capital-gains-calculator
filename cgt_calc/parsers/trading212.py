@@ -1359,13 +1359,15 @@ class Trading212Parser(BaseDirParser[BrokerTransaction]):
         for group in groups.values():
             selected.update(cls._select_group(group))
             cls._share_instants(group)
-        # Rows sharing an ID are one transaction whatever name each export
+        # Matching rows that share an ID are copies whatever name each export
         # gives the security, so count them again across the names. Without a
         # shared ID, a different name still means a different transaction.
+        # Under one name the pass above has already settled them.
         for copies in same_id.values():
-            selected.difference_update(_provenance(row) for row in copies)
-            selected.update(cls._select_group(copies))
-            cls._share_instants(copies)
+            if len({row.description for row in copies}) > 1:
+                selected.difference_update(_provenance(row) for row in copies)
+                selected.update(cls._select_group(copies))
+                cls._share_instants(copies)
         cls._check_conflicting_content(same_id)
 
         # Filtering the original list rather than concatenating the groups
