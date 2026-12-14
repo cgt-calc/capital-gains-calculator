@@ -195,7 +195,7 @@ jobs:
       # Only the links dependency group is needed, so the full dev toolchain
       # is not installed here.
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           python-version: ${{ env.PYTHON_VERSION }}
@@ -239,7 +239,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # One uvx run needs no cache, and saving one would race the
           # test jobs for the same key.
