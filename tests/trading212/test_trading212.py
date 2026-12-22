@@ -121,6 +121,17 @@ HEADER_2026_UTC = [
     "Time (UTC)" if column == "Time" else column for column in HEADER_2026
 ]
 
+HEADER_CASH_ONLY = [
+    "Action",
+    "Time (UTC)",
+    "Notes",
+    "ID",
+    "Total",
+    "Currency (Total)",
+    "Merchant name",
+    "Merchant category",
+]
+
 
 def _write_csv(path: Path, rows: list[list[str]]) -> None:
     path.write_text("\n".join(",".join(row) for row in rows) + "\n", encoding="utf-8")
@@ -149,6 +160,47 @@ def _cash(
 ) -> list[tuple[Decimal | None, str]]:
     """Return what each transaction does to the cash balance, and in which currency."""
     return [(transaction.amount, transaction.currency) for transaction in transactions]
+
+
+def test_cash_only_export_preserves_card_debits_and_interest(tmp_path: Path) -> None:
+    """Recognise and read a cash/card export with no security columns."""
+    folder = _prepare_file(
+        tmp_path,
+        [
+            HEADER_CASH_ONLY,
+            ["Card debit", "2025-04-12 09:15:00", "", "1", "-12.50", "GBP", "Cafe", ""],
+            ["Interest on cash", "2025-04-13 01:00:00", "", "2", "1.20", "GBP", "", ""],
+        ],
+    )
+    path = folder / "trading212.csv"
+    assert Trading212Parser.recognise(path.read_text(encoding="utf-8"), path) == [
+        Trading212Parser.kind
+    ]
+
+    transactions = Trading212Parser.load_from_dir(folder)
+    assert [transaction.action for transaction in transactions] == [
+        ActionType.TRANSFER,
+        ActionType.INTEREST,
+    ]
+    assert _cash(transactions) == [(Decimal("-12.50"), "GBP"), (Decimal("1.20"), "GBP")]
+    assert all(transaction.symbol is None for transaction in transactions)
+
+
+@pytest.mark.parametrize("action", ["Market buy", "Dividend (Interest)"])
+def test_cash_only_export_refuses_security_rows(tmp_path: Path, action: str) -> None:
+    """A security action cannot be interpreted without the stock columns."""
+    folder = _prepare_file(
+        tmp_path,
+        [
+            HEADER_CASH_ONLY,
+            [action, "2025-04-13 01:00:00", "", "trade-1", "5.00", "GBP", "", ""],
+        ],
+    )
+
+    with pytest.raises(
+        ParsingError, match=re.escape(f"row 2: {action} is not a cash-only transaction")
+    ):
+        Trading212Parser.load_from_dir(folder)
 
 
 def test_load_from_dir_accepts_uppercase_csv_extension(tmp_path: Path) -> None:

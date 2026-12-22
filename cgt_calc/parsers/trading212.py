@@ -104,25 +104,46 @@ class Trading212Column(StrEnum):
 BROKER_NAME: Final = "Trading212"
 
 COLUMN_SET: Final[set[str]] = {column.value for column in Trading212Column}
-# Every row is read from these, so an export without one is not one cgt-calc
-# can read. Older exports call the time column "Time", newer ones "Time (UTC)".
-REQUIRED_COLUMNS: Final = (
-    Trading212Column.ACTION,
+SECURITY_COLUMNS: Final = (
     Trading212Column.TICKER,
     Trading212Column.NAME,
     Trading212Column.CURRENCY_PRICE_PER_SHARE,
+    Trading212Column.ISIN,
+)
+CASH_EXPORT_COLUMNS: Final = (
+    Trading212Column.TOTAL,
+    Trading212Column.CURRENCY_TOTAL,
 )
 TIME_COLUMNS: Final = (Trading212Column.TIME, Trading212Column.TIME_UTC)
 LOGGER = logging.getLogger(__name__)
 
 
 def _missing_columns(header: list[str]) -> list[str]:
-    """Name the columns every row is read from that the header lacks.
+    """Name the missing columns for an investment or a cash-only export.
 
     None missing is what makes a file a Trading 212 export, for a plain INPUT
     and for a file in the `--trading212-dir` directory alike.
     """
-    missing = [column.value for column in REQUIRED_COLUMNS if column not in header]
+    # Cash/card exports have Notes and ID, but omit security columns entirely.
+    # Do not treat a partly present security header as a cash export.
+    cash_only = (
+        Trading212Column.NOTES in header
+        and Trading212Column.TRANSACTION_ID in header
+        and not any(
+            column in header
+            for column in (
+                *SECURITY_COLUMNS,
+                Trading212Column.NO_OF_SHARES,
+                Trading212Column.PRICE_PER_SHARE,
+            )
+        )
+    )
+    required = CASH_EXPORT_COLUMNS if cash_only else SECURITY_COLUMNS
+    missing = [
+        column.value
+        for column in (Trading212Column.ACTION, *required)
+        if column not in header
+    ]
     if not any(column in header for column in TIME_COLUMNS):
         missing.append(" or ".join(TIME_COLUMNS))
     return missing
@@ -441,14 +462,25 @@ class Trading212Transaction(BrokerTransaction):
         date = self.datetime.astimezone(UK_TIMEZONE).date()
         self.raw_action = row[Trading212Column.ACTION]
         action = action_from_str(self.raw_action, file)
+        if (
+            Trading212Column.TICKER not in row
+            and action is not ActionType.TRANSFER
+            and self.raw_action
+            not in {CONVERSION_ACTION, "Interest on cash", "Spending cashback"}
+        ):
+            raise ParsingError(
+                file,
+                f"{self.raw_action} is not a cash-only transaction. "
+                "Use a Trading 212 export that includes the security columns.",
+            )
         self.converted = self._converted(row)
 
-        symbol = row[Trading212Column.TICKER] or None
-        description = row[Trading212Column.NAME]
+        symbol = row.get(Trading212Column.TICKER) or None
+        description = row.get(Trading212Column.NAME, "")
 
         quantity = decimal_or_none(row, Trading212Column.NO_OF_SHARES)
         self.price_foreign = decimal_or_none(row, Trading212Column.PRICE_PER_SHARE)
-        self.currency_foreign = row[Trading212Column.CURRENCY_PRICE_PER_SHARE]
+        self.currency_foreign = row.get(Trading212Column.CURRENCY_PRICE_PER_SHARE, "")
         self.exchange_rate = decimal_or_none(row, Trading212Column.EXCHANGE_RATE)
 
         if Trading212Column.TOTAL in row:
@@ -578,7 +610,7 @@ class Trading212Transaction(BrokerTransaction):
             row.get(Trading212Column.CURRENCY_WITHHOLDING_TAX) or None
         )
 
-        isin_raw = row[Trading212Column.ISIN]
+        isin_raw = row.get(Trading212Column.ISIN)
         isin = Isin(isin_raw) if isin_raw else None
         # An export without the ID column gives None; one with the column
         # but no value gives "". Both mean "no identity", so they must not
