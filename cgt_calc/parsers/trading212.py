@@ -104,11 +104,10 @@ class Trading212Column(StrEnum):
 BROKER_NAME: Final = "Trading212"
 
 COLUMN_SET: Final[set[str]] = {column.value for column in Trading212Column}
-SECURITY_COLUMNS: Final = (
+REQUIRED_SECURITY_COLUMNS: Final = (
     Trading212Column.TICKER,
     Trading212Column.NAME,
     Trading212Column.CURRENCY_PRICE_PER_SHARE,
-    Trading212Column.ISIN,
 )
 CASH_EXPORT_COLUMNS: Final = (
     Trading212Column.TOTAL,
@@ -132,13 +131,14 @@ def _missing_columns(header: list[str]) -> list[str]:
         and not any(
             column in header
             for column in (
-                *SECURITY_COLUMNS,
+                *REQUIRED_SECURITY_COLUMNS,
+                Trading212Column.ISIN,
                 Trading212Column.NO_OF_SHARES,
                 Trading212Column.PRICE_PER_SHARE,
             )
         )
     )
-    required = CASH_EXPORT_COLUMNS if cash_only else SECURITY_COLUMNS
+    required = CASH_EXPORT_COLUMNS if cash_only else REQUIRED_SECURITY_COLUMNS
     missing = [
         column.value
         for column in (Trading212Column.ACTION, *required)
