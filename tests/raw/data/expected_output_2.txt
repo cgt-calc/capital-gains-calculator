@@ -12,6 +12,13 @@ Portfolio at the end of 2022/2023 tax year
   AMZN: 10.00, £766.40
   META: 50.00, £7,664.01
 
+Disposals in 2022/2023 (costs include sale fees)
+  1. 2022-08-10 META: sold 50, loss £2,366.58
+       Bed and breakfast 2022-08-15   40   £3,334.44 - £5,001.80 = £-1,667.36
+       Section 104 at £153.28/unit    10     £833.61 - £1,532.84 =   £-699.22
+  2. 2022-11-14 META: sold 40, loss £1,868.00
+       Section 104 at £153.28/unit    40   £4,263.26 - £6,131.25 = £-1,868.00
+
 Tax summary for 2022/2023
 
 Capital gains

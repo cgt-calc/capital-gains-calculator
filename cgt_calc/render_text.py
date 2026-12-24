@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from decimal import Decimal
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from colorama import Style
 
@@ -19,12 +19,22 @@ from .dates import get_tax_year_end, get_tax_year_start
 from .exceptions import RAW_HEADER_LINE
 from .logging import bullet, style_text
 from .model import RuleType
+from .report_view import EventKind, build_report_view
 from .util import exact_str, round_decimal, strip_zeros
 
 if TYPE_CHECKING:
     import datetime as dt
 
     from .model import CapitalGainsReport
+    from .report_view import LineView
+
+# How the list of disposals words each kind.
+_DISPOSAL_VERBS: Final = {
+    EventKind.DISPOSAL: "sold",
+    EventKind.OPTION_GRANT: "granted",
+    EventKind.GIFT_CONNECTED: "gave away",
+    EventKind.GIFT_UNCONNECTED: "gave away",
+}
 
 
 def render_text(report: CapitalGainsReport, income: Decimal | None = None) -> str:
@@ -36,6 +46,7 @@ def render_text(report: CapitalGainsReport, income: Decimal | None = None) -> st
     return (
         _render_portfolio(report)
         + "\n"
+        + _render_disposals(report)
         + _render_tax_summary(report, income)
         + _render_excess_reported_income(report)
         + _render_spouse_transfers(report)
@@ -68,12 +79,83 @@ def _render_portfolio(report: CapitalGainsReport) -> str:
     return out
 
 
+def _render_disposals(report: CapitalGainsReport) -> str:
+    """Render each disposal and the matching rules that priced it.
+
+    The figures are the PDF's: proceeds are gross and each cost includes the
+    line's share of the sale fees, so every line reads proceeds - cost = gain.
+    """
+    disposals = [
+        (day.date, event)
+        for day in build_report_view(report).days
+        for event in day.events
+        if event.is_disposal
+    ]
+    if not disposals:
+        return ""
+    rows = {
+        event.number: [_match_row(line) for line in event.lines]
+        for _, event in disposals
+    }
+    # One shared column per figure across the whole list, like the summary.
+    widths = [
+        max(len(row[column]) for event_rows in rows.values() for row in event_rows)
+        for column in range(5)
+    ]
+    out = (
+        style_text(
+            f"Disposals in {_period(report)} (costs include sale fees)",
+            colour=Style.BRIGHT,
+            emoji="🧾",
+        )
+        + "\n"
+    )
+    for date, event in disposals:
+        assert event.gain is not None
+        outcome = "loss" if event.gain < 0 else "gain"
+        out += (
+            f"  {event.number}. {date} {event.symbol}: "
+            f"{_DISPOSAL_VERBS[event.kind]} {strip_zeros(event.quantity)}, "
+            f"{outcome} {_pounds(abs(event.gain))}\n"
+        )
+        for rule, units, proceeds, cost, gain in rows[event.number]:
+            out += (
+                f"       {rule:<{widths[0]}}   {units:>{widths[1]}}   "
+                f"{proceeds:>{widths[2]}} - {cost:>{widths[3]}} = "
+                f"{gain:>{widths[4]}}\n"
+            )
+    return out + "\n"
+
+
+def _match_row(line: LineView) -> tuple[str, str, str, str, str]:
+    """Return one matching rule's label, units, proceeds, cost and gain."""
+    assert line.proceeds is not None
+    assert line.cost is not None
+    assert line.gain is not None
+    rule = line.rule.capitalize()
+    if line.bnb_date is not None:
+        rule += f" {line.bnb_date}"
+    elif line.pool_average is not None:
+        rule += f" at {_pounds(line.pool_average)}/unit"
+    return (
+        rule,
+        strip_zeros(line.quantity),
+        _pounds(line.proceeds),
+        _pounds(line.cost),
+        _pounds(line.gain),
+    )
+
+
+def _period(report: CapitalGainsReport) -> str:
+    """Return the reporting period as the section headings name it."""
+    return report.period_label() or f"{report.tax_year}/{report.tax_year + 1}"
+
+
 def _render_tax_summary(report: CapitalGainsReport, income: Decimal | None) -> str:
     """Render the capital gains, dividends and interest summary."""
     out = (
         style_text(
-            "Tax summary for "
-            f"{report.period_label() or f'{report.tax_year}/{report.tax_year + 1}'}",
+            f"Tax summary for {_period(report)}",
             colour=Style.BRIGHT,
             emoji="🧮",
         )

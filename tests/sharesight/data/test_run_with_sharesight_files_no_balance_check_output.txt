@@ -16,6 +16,16 @@ Portfolio at the end of 2020/2021 tax year
   FundUK:FUND1: 50.00, £13,775.00
   NASDAQ:FOO: 5.00, £968.97
 
+Disposals in 2020/2021 (costs include sale fees)
+  1. 2020-10-03 FX:XBT: sold 0.1, gain £1,270.17
+       Section 104 at £22,624.90/unit    0.1   £3,532.66 - £2,262.49 = £1,270.17
+  2. 2020-11-01 NASDAQ:FOO: sold 25, gain £849.15
+       Section 104 at £193.79/unit        25   £5,697.79 - £4,848.64 =   £849.15
+  3. 2020-11-03 NASDAQ:BAZ: sold 45.1, loss £195.34
+       Section 104 at £69.33/unit       45.1   £2,931.59 - £3,126.93 =  £-195.34
+  4. 2020-11-03 NYSE:BAR: sold 3.15, gain £57.66
+       Section 104 at £247.59/unit      3.15     £837.58 -   £779.91 =    £57.66
+
 Tax summary for 2020/2021
 
 Capital gains

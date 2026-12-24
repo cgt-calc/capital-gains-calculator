@@ -11,6 +11,10 @@ Portfolio at the end of 2021/2022 tax year
   QCOM: 50.00, £4,867.90
   TSM: 88.00, £7,166.38
 
+Disposals in 2021/2022 (costs include sale fees)
+  1. 2022-04-05 MSFT: sold 4.49357418, gain £109.37
+       Section 104 at £164.88/unit   4.49357418   £850.28 - £740.91 = £109.37
+
 Tax summary for 2021/2022
 
 Capital gains

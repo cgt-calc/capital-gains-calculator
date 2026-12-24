@@ -7,6 +7,10 @@ Final balance
 Portfolio at the end of 2024/2025 tax year
   FOO: 40.00, £400.00
 
+Disposals in 2024/2025 (costs include sale fees)
+  1. 2024-07-01 FOO: sold 20, gain £100.00
+       Section 104 at £10.00/unit   20   £300.00 - £200.00 = £100.00
+
 Tax summary for 2024/2025
 
 Capital gains

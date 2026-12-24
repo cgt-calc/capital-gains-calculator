@@ -101,6 +101,10 @@ class LineView:
     amount: Decimal | None = None
     new_pool_cost: Decimal | None = None
     pool_per_unit: Decimal | None = None
+    # A disposal's Section 104 line: the pool's cost per unit it took, before
+    # the line's share of the sale fees. Kept apart from pool_per_unit, which
+    # has no value once the disposal empties the pool.
+    pool_average: Decimal | None = None
     spin_off_source: str | None = None
     eris: tuple[EriLineView, ...] = ()
     pending_eris: tuple[PendingEriView, ...] = ()
@@ -320,6 +324,9 @@ def _build_line(entry: CalculationEntry, kind: EventKind) -> LineView:
         amount=round_decimal(-entry.amount, 2),
         new_pool_cost=round_decimal(entry.new_pool_cost, 2),
         pool_per_unit=_per_unit(entry.new_pool_cost, entry.new_quantity),
+        pool_average=_per_unit(entry.allowable_cost - entry.fees, entry.quantity)
+        if kind in _DISPOSAL_KINDS and entry.rule_type is RuleType.SECTION_104
+        else None,
         spin_off_source=spin_off.source if shows_spin_off and spin_off else None,
         eris=tuple(
             EriLineView(

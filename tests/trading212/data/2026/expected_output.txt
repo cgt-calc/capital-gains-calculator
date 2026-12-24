@@ -7,6 +7,12 @@ Final balance
 Portfolio at the end of 2024/2025 tax year
   (none)
 
+Disposals in 2024/2025 (costs include sale fees)
+  1. 2024-06-27 ACME: sold 10, gain £46.29
+       Section 104 at £120.18/unit   10   £1,250.00 - £1,203.71 = £46.29
+  2. 2024-09-02 REN: sold 20, gain £75.08
+       Section 104 at £40.18/unit    20     £880.00 -   £804.92 = £75.08
+
 Tax summary for 2024/2025
 
 Capital gains

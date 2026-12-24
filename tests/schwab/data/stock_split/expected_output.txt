@@ -7,6 +7,12 @@ Final balance
 Portfolio at the end of 2024/2025 tax year
   ZZZ: 825.00, £33,375.19
 
+Disposals in 2024/2025 (costs include sale fees)
+  1. 2024-10-08 ZZZ: sold 500, gain £30,003.01
+       Section 104 at £40.45/unit   500   £50,231.85 - £20,228.84 = £30,003.01
+  2. 2024-10-23 ZZZ: sold 150, gain £9,603.18
+       Section 104 at £40.45/unit   150   £15,671.85 -  £6,068.67 =  £9,603.18
+
 Tax summary for 2024/2025
 
 Capital gains

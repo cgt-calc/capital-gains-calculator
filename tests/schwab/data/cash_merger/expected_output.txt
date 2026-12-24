@@ -7,6 +7,10 @@ Final balance
 Portfolio at the end of 2020/2021 tax year
   (none)
 
+Disposals in 2020/2021 (costs include sale fees)
+  1. 2021-03-02 FOO: sold 100, loss £1,071.81
+       Same day   100   £711.69 - £1,783.50 = £-1,071.81
+
 Tax summary for 2020/2021
 
 Capital gains

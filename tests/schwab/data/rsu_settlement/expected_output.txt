@@ -7,6 +7,10 @@ Final balance
 Portfolio at the end of 2023/2024 tax year
   BAR: 300.00, £32,589.81
 
+Disposals in 2023/2024 (costs include sale fees)
+  1. 2023-08-18 BAR: sold 200, gain £55.75
+       Section 104 at £108.63/unit   200   £21,783.33 - £21,727.58 = £55.75
+
 Tax summary for 2023/2024
 
 Capital gains

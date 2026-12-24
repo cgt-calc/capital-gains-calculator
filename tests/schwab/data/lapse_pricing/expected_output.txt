@@ -10,6 +10,10 @@ Dividends
 Portfolio at the end of 2023/2024 tax year
   ZQX: 234.00, £2,852.08
 
+Disposals in 2023/2024 (costs include sale fees)
+  1. 2023-10-09 ZQX: sold 100, gain £1,294.78
+       Section 104 at £11.30/unit   100   £2,425.81 - £1,131.03 = £1,294.78
+
 Tax summary for 2023/2024
 
 Capital gains
