@@ -104,8 +104,8 @@ class Trading212Column(StrEnum):
 BROKER_NAME: Final = "Trading212"
 
 COLUMN_SET: Final[set[str]] = {column.value for column in Trading212Column}
-# Without the ISIN, a dividend in two exports counts twice and a split the
-# exports leave out goes unnoticed. Its cells may be blank.
+# An export without the ISIN can count a dividend twice beside one that has
+# it, and can hide a known split. Blank cells are accepted.
 REQUIRED_SECURITY_COLUMNS: Final = (
     Trading212Column.TICKER,
     Trading212Column.NAME,

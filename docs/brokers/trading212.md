@@ -38,8 +38,8 @@ identify the account type, so cgt-calc cannot separate the accounts later.
 
 An export with only cash or card activity can leave out the columns for shares, such as `Ticker` and
 `ISIN`. cgt-calc reads it as it is, together with your other exports. It does not replace them:
-without your orders, dividends and earlier deposits the report is incomplete, and cgt-calc stops if
-a card payment or a withdrawal takes the balance below zero.
+without your orders, dividends and earlier deposits the report is incomplete. By default, cgt-calc
+stops if a card payment or withdrawal leaves a cash balance below zero at the end of the day.
 
 The official
 [Trading 212 export instructions](https://helpcentre.trading212.com/hc/en-us/articles/360016898917-Can-I-export-the-trading-data-from-my-account)
