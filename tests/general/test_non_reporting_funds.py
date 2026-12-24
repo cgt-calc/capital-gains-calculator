@@ -753,7 +753,7 @@ def test_a_closed_fund_held_after_its_end_date_has_no_later_period(
     [
         pytest.param(((2025, 6, 30, "0.10"),), id="a figure"),
         pytest.param(
-            ((2025, 6, 30, "0.00"), (2026, 6, 30, "0.00")), id="two nil figures"
+            ((2024, 12, 31, "0.00"), (2025, 6, 30, "0.00")), id="two nil figures"
         ),
         pytest.param(((2025, 10, 12, "0.00"),), id="a nil figure a year after"),
     ],
@@ -792,23 +792,27 @@ def test_a_figure_after_the_end_date_shows_the_fund_carried_on(
 
 
 @pytest.mark.parametrize(
-    ("day", "stops"),
+    ("day", "stops", "nil"),
     [
-        pytest.param("2024-10-20", False, id="9 days after"),
-        pytest.param("2024-11-12", True, id="32 days after"),
+        pytest.param("2024-10-20", False, dt.date(2025, 6, 30), id="9 days after"),
+        pytest.param("2024-11-12", True, dt.date(2025, 6, 30), id="32 days after"),
+        pytest.param(
+            "2024-11-12", True, dt.date(2025, 10, 11), id="a nil figure a year on"
+        ),
     ],
 )
 def test_a_nil_figure_after_the_end_date_keeps_it(
-    tmp_path: Path, day: str, *, stops: bool
+    tmp_path: Path, day: str, nil: dt.date, *, stops: bool
 ) -> None:
-    """A nil figure for the period ending 2025-06-30, after LGMLP's end date.
+    """A nil figure for a period ending after LGMLP's end date, 2024-10-11.
 
     A provider lists a share class that closed during its year with a nil
     figure at the year end, as SSGA and Invesco do. The figure is the report
     for the period that ended at the closure, 2024-10-11, so the end date
     stands: emptying the holding 9 days after it is the closure, and a sale 32
-    days after stops. The units were held on 2024-10-11, so a figure for that
-    period end would be missing, were the nil figure not taken as it.
+    days after stops. A period ending 2025-10-11, exactly a year after, still
+    counts. The units were held on 2024-10-11, so a figure for that period end
+    would be missing, were the nil figure not taken as it.
     """
     result = _run(
         tmp_path,
@@ -818,7 +822,7 @@ def test_a_nil_figure_after_the_end_date_keeps_it(
         ],
         "--year",
         "2024",
-        reports=(LGMLP_2024, _report(dt.date(2025, 6, 30), "0.00", "IE00BHZKHS06")),
+        reports=(LGMLP_2024, _report(nil, "0.00", "IE00BHZKHS06")),
         translations=LGMLP,
     )
 

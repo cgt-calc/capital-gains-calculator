@@ -72,10 +72,10 @@ def closing_period_ends(
 ) -> dict[Isin, set[dt.date]]:
     """Return each fund's period ends, a closed fund's last report at its end date.
 
-    SSGA and Invesco list a share class that closed during the fund's year
-    once more, at the year end, with a nil figure and "No" for whether it
-    remains a reporting fund: the report for the period that ended at the
-    closure. So a fund's only row after HMRC's end date, if nil and within a
+    Providers such as SSGA and Invesco list a share class that closed during
+    the fund's year once more, at the year end, with a nil figure and "No" for
+    whether it remains a reporting fund: the report for the period that ended
+    at the closure. So a fund's only row after HMRC's end date, if nil and within a
     year of it, stands for the end date, and the end date stands. A figure,
     or a second report, after the end date shows the fund carried on.
     """
