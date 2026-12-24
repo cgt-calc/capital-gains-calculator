@@ -162,6 +162,10 @@ class PreparedHistory:
     eri_fund_period_ends: dict[Isin, set[dt.date]] = field(
         default_factory=lambda: defaultdict(set)
     )
+    # The period ends of a fund's nil reports, a subset of the above.
+    eri_fund_nil_ends: dict[Isin, set[dt.date]] = field(
+        default_factory=lambda: defaultdict(set)
+    )
     eri_fund_holdings: dict[Isin, set[str]] = field(
         default_factory=lambda: defaultdict(set)
     )

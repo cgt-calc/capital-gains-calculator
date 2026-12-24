@@ -106,8 +106,11 @@ For a fund in the bundled data, cgt-calc uses the dates HMRC's
 [list of reporting funds](https://www.gov.uk/government/publications/approved-offshore-reporting-funds)
 gives it. It predicts no period end before the fund became a reporting fund or after it stopped. The
 date it stopped is its last period end, unless a figure ends within 31 days of that date, or a
-figure ends after it, which shows the fund carried on. For any other fund, cgt-calc predicts no
-period end before 1 December 2010, a year after the reporting fund rules began.
+figure ends after it, which shows the fund carried on. A single nil figure after that date, ending
+within a year of it, does not count: funds list a share class that closed during the year with a nil
+figure at the year end, and cgt-calc takes it as the figure for the period that ended at the
+closure. For any other fund, cgt-calc predicts no period end before 1 December 2010, a year after
+the reporting fund rules began.
 
 The bundled data starts in a different year for each provider; see [Bundled data](#bundled-data). If
 you held a fund before its bundled figures start, cgt-calc names those earlier periods on every run,
@@ -241,7 +244,10 @@ cgt-calc does not support:
 
     - **A disposal of units you held before the fund became a reporting fund, or made after it
         stopped being one:** cgt-calc stops with an error and prints no report. A gift counts as a
-        disposal.
+        disposal. A fund whose only figure after that date is nil, and ends within a year of it, is
+        taken to have closed then (see [Missing reporting periods](#missing-reporting-periods)). If
+        such a fund in fact still reports, add its next report with `--eri-raw-file`: a second
+        report after the date shows the fund carried on.
     - **A disposal that empties the holding within 31 days after the fund stopped being a reporting
         fund:** cgt-calc treats it as the fund closing, and warns. A fund stays a reporting fund
         until it leaves, and a closing fund's payout is often recorded a few days later, so cgt-calc

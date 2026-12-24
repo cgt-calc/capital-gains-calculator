@@ -19,7 +19,11 @@ from .const import (
     FIRST_TRADING_ALLOWANCE_YEAR,
 )
 from .dates import get_tax_year_end, get_tax_year_start, is_date
-from .eri_gaps import predict_missing_period_ends, report_missing_eris
+from .eri_gaps import (
+    closing_period_ends,
+    predict_missing_period_ends,
+    report_missing_eris,
+)
 from .exceptions import CurrentPriceRequestError
 from .income import IncomeProcessor
 from .ingestion import TransactionIngester
@@ -322,16 +326,19 @@ class CapitalGainsCalculator:
         self._warn_unmatched_cgt_exempt_tickers()
         self._warn_unmatched_interest_fund_tickers()
         self._warn_unlinked_london_holdings()
+        period_ends = closing_period_ends(
+            self.history.eri_fund_period_ends, self.history.eri_fund_nil_ends
+        )
         # A period that has not ended yet has no report missing.
         self.run.predicted_eri_ends = predict_missing_period_ends(
-            self.history.eri_fund_period_ends,
+            period_ends,
             self.history.eri_fund_holdings,
             self.history.ticker_only_eri_warnings,
             self.ingester.non_uk_resident_periods,
             min(self.tax_year_end_date, self.ingester.today),
         )
         self.run.fund_statuses = fund_statuses(
-            self.history.eri_fund_period_ends,
+            period_ends,
             self.history.eri_fund_holdings,
             self.history.ticker_only_eri_warnings,
             self.isin_converter.get_symbol_to_isin_map(),

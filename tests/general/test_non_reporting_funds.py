@@ -722,13 +722,52 @@ def test_a_holding_kept_after_the_fund_stopped_reporting_warns(
     assert CANNOT_CALCULATE not in result.stderr
 
 
-def test_a_figure_after_the_end_date_shows_the_fund_carried_on(
+def test_a_closed_fund_held_after_its_end_date_has_no_later_period(
     tmp_path: Path,
 ) -> None:
-    """A figure for a period ending 2025-06-30, after LGMLP's end date.
+    """LGMLP held through 2025/26, with a nil figure for the period to 2024-12-31.
 
-    The fund reported after 2024-10-11, so it did not stop being a reporting
-    fund then, and a sale on 2024-11-12 is an ordinary disposal.
+    The nil figure is the report for the period that ended at the closure on
+    2024-10-11, so the fund reports no later period: none is predicted for
+    2025-12-31, a year after the figure, while the units were still held.
+    """
+    result = _run(
+        tmp_path,
+        ["2023-08-01,BUY,LGMLP,10,20.00,5.00,GBP"],
+        "--year",
+        "2025",
+        reports=(LGMLP_2024, _report(dt.date(2024, 12, 31), "0.00", "IE00BHZKHS06")),
+        translations=LGMLP,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (
+        "WARNING: HMRC's list shows LGMLP (ISIN IE00BHZKHS06) stopped being a "
+        "reporting fund on 2024-10-11, and you still held units after that date."
+    ) in result.stderr
+    assert "No excess reported income figure" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        pytest.param(((2025, 6, 30, "0.10"),), id="a figure"),
+        pytest.param(
+            ((2025, 6, 30, "0.00"), (2026, 6, 30, "0.00")), id="two nil figures"
+        ),
+        pytest.param(((2025, 10, 12, "0.00"),), id="a nil figure a year after"),
+    ],
+)
+def test_a_figure_after_the_end_date_shows_the_fund_carried_on(
+    tmp_path: Path, later: tuple[tuple[int, int, int, str], ...]
+) -> None:
+    """Reports for periods after LGMLP's end date, 2024-10-11.
+
+    A figure, a second report, or a report for a period ending more than a
+    year after the end date is no closed class's last report: the fund
+    reported after 2024-10-11, so it did not stop being a reporting fund then,
+    and a sale on 2024-11-12 is an ordinary disposal. The units were sold
+    before these periods ended, so the figures are not used.
     """
     result = _run(
         tmp_path,
@@ -738,12 +777,66 @@ def test_a_figure_after_the_end_date_shows_the_fund_carried_on(
         ],
         "--year",
         "2024",
-        reports=(LGMLP_2024, _report(dt.date(2025, 6, 30), "0.00", "IE00BHZKHS06")),
+        reports=(
+            LGMLP_2024,
+            *(
+                _report(dt.date(year, month, day), amount, "IE00BHZKHS06")
+                for year, month, day, amount in later
+            ),
+        ),
         translations=LGMLP,
     )
 
     assert result.returncode == 0, result.stderr
     assert HMRC_LIST not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("day", "stops"),
+    [
+        pytest.param("2024-10-20", False, id="9 days after"),
+        pytest.param("2024-11-12", True, id="32 days after"),
+    ],
+)
+def test_a_nil_figure_after_the_end_date_keeps_it(
+    tmp_path: Path, day: str, *, stops: bool
+) -> None:
+    """A nil figure for the period ending 2025-06-30, after LGMLP's end date.
+
+    A provider lists a share class that closed during its year with a nil
+    figure at the year end, as SSGA and Invesco do. The figure is the report
+    for the period that ended at the closure, 2024-10-11, so the end date
+    stands: emptying the holding 9 days after it is the closure, and a sale 32
+    days after stops. The units were held on 2024-10-11, so a figure for that
+    period end would be missing, were the nil figure not taken as it.
+    """
+    result = _run(
+        tmp_path,
+        [
+            "2023-08-01,BUY,LGMLP,10,20.00,5.00,GBP",
+            f"{day},SELL,LGMLP,10,18.00,5.00,GBP",
+        ],
+        "--year",
+        "2024",
+        reports=(LGMLP_2024, _report(dt.date(2025, 6, 30), "0.00", "IE00BHZKHS06")),
+        translations=LGMLP,
+    )
+
+    assert "No excess reported income figure" not in result.stderr
+    if stops:
+        assert result.returncode == 1
+        assert (
+            f"ERROR: cgt-calc cannot calculate the disposal of LGMLP (ISIN "
+            f"IE00BHZKHS06) on {day}. HMRC's list shows the fund stopped being a "
+            "reporting fund on 2024-10-11."
+        ) in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert (
+            "WARNING: HMRC's list shows LGMLP (ISIN IE00BHZKHS06) stopped being a "
+            f"reporting fund on 2024-10-11, and your disposal on {day} emptied the "
+            "holding. cgt-calc treats this as the fund's closure"
+        ) in result.stderr
 
 
 @pytest.mark.parametrize(
