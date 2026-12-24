@@ -324,7 +324,12 @@ def _build_line(entry: CalculationEntry, kind: EventKind) -> LineView:
         amount=round_decimal(-entry.amount, 2),
         new_pool_cost=round_decimal(entry.new_pool_cost, 2),
         pool_per_unit=_per_unit(entry.new_pool_cost, entry.new_quantity),
-        pool_average=_per_unit(entry.allowable_cost - entry.fees, entry.quantity)
+        # From the whole pool as it stood before the match: the cost taken is
+        # already rounded, which a tiny quantity would magnify.
+        pool_average=_per_unit(
+            entry.new_pool_cost + entry.allowable_cost - entry.fees,
+            entry.new_quantity + entry.quantity,
+        )
         if kind in _DISPOSAL_KINDS and entry.rule_type is RuleType.SECTION_104
         else None,
         spin_off_source=spin_off.source if shows_spin_off and spin_off else None,

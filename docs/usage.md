@@ -98,14 +98,17 @@ your broker is not listed, you can convert its transactions to the generic
 cgt-calc prints a summary to the terminal and, by default, writes the detailed PDF report to
 `out/calculations.pdf`.
 
-Above the summary, the terminal lists each disposal in the period with one line for each rule that
-matched it: same day, bed and breakfast (with the date of the purchase it matched), Section 104
-(with the pool's cost per unit) or Option, for the grant of an option you wrote. Each line shows the
-units, then proceeds - cost = gain, where the cost includes that line's share of the sale fees. A
-loss shows as a negative gain. A loss on a gift to a connected person is marked "(clogged)": it is
-left out of **Loss** in the summary, as the **Gifts at market value** section further down explains.
-Each figure is rounded to the penny separately, so a line can be 1p out. Exempt disposals are not
-listed.
+Above the summary, the terminal lists each disposal in the period with one line for each match: same
+day, bed and breakfast (with the date of the purchase it matched) or Section 104 (with the pool's
+cost per unit before the sale fees). A rule can appear more than once, for example when you bought
+the shares back in two purchases. The grant of an option you wrote has a single line labelled
+Option, which is not a matching rule.
+
+Each line shows the units, then proceeds - cost = gain, where the cost includes that line's share of
+the sale fees. A loss shows as a negative gain. A loss on a gift to a connected person is marked
+"(clogged)": it is left out of **Loss** in the summary, as the **Gifts at market value** section
+further down explains. Each amount is rounded to the penny separately, so a line can be 1p out.
+Exempt disposals are not listed.
 
 The PDF opens with the **Overall** summaries, then has a **Capital Gains Events** section and an
 **Interest and Dividends Events** section when there is income to show. In the events, a table under

@@ -80,7 +80,7 @@ def _render_portfolio(report: CapitalGainsReport) -> str:
 
 
 def _render_disposals(report: CapitalGainsReport) -> str:
-    """Render each disposal and the matching rules that priced it.
+    """Render each disposal and the matches that priced it.
 
     The figures are the PDF's: proceeds are gross and each cost includes the
     line's share of the sale fees, so every line reads proceeds - cost = gain.
@@ -118,7 +118,7 @@ def _render_disposals(report: CapitalGainsReport) -> str:
             outcome += " (clogged)"
         out += (
             f"  {event.number}. {date} {event.symbol}: "
-            f"{_DISPOSAL_VERBS[event.kind]} {strip_zeros(event.quantity)}, "
+            f"{_DISPOSAL_VERBS[event.kind]} {exact_str(event.quantity)}, "
             f"{outcome}\n"
         )
         for rule, units, proceeds, cost, gain in rows[event.number]:
@@ -131,7 +131,7 @@ def _render_disposals(report: CapitalGainsReport) -> str:
 
 
 def _match_row(line: LineView) -> tuple[str, str, str, str, str]:
-    """Return one matching rule's label, units, proceeds, cost and gain."""
+    """Return one match's label, units, proceeds, cost and gain."""
     assert line.proceeds is not None
     assert line.cost is not None
     assert line.gain is not None
@@ -142,10 +142,11 @@ def _match_row(line: LineView) -> tuple[str, str, str, str, str]:
         rule += f" at {_pounds(line.pool_average)}/unit"
     return (
         rule,
-        strip_zeros(line.quantity),
+        exact_str(line.quantity),
         _pounds(line.proceeds),
         _pounds(line.cost),
-        _pounds(line.gain),
+        # A loss under half a penny rounds to a negative zero.
+        _pounds(line.gain or Decimal(0)),
     )
 
 

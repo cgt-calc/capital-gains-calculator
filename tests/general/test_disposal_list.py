@@ -82,6 +82,36 @@ Tax summary for 2024/2025
 """
 
 
+SMALL_ROWS = """\
+date,action,symbol,quantity,price,fees,currency
+2024-04-10,TRANSFER,,1,5000.00,0.00,GBP
+2024-05-01,BUY,ACME,100,10.00,0.00,GBP
+2024-05-01,BUY,ETH,1,2101.23,0.00,GBP
+2024-06-01,SELL,ETH,0.050000000045,2700.00,0.00,GBP
+2024-06-03,BUY,ETH,0.05,2690.00,0.00,GBP
+2024-07-01,SELL,ACME,5,9.9995,0.00,GBP
+"""
+
+# Worked by hand.
+# - ETH: 0.05 of the sale match the purchase two days later, 0.05 x 2700 =
+#   135.00 less 0.05 x 2690 = 134.50, gain 0.50. The other 0.000000000045
+#   come from the pool, whose only purchase cost 2101.23 a unit; they bring in
+#   and cost well under a penny. Both quantities print in full, so the two
+#   matches still add up to the sale.
+# - ACME: 5 x 9.9995 = 49.9975 less 5 x 10.00 = 50.00, a loss of 0.0025 that
+#   rounds to nothing, so no minus sign.
+SMALL_EXPECTED = """\
+Disposals in 2024/2025 (costs include sale fees)
+  1. 2024-06-01 ETH: sold 0.050000000045, gain £0.50
+       Bed and breakfast 2024-06-03              0.05   £135.00 - £134.50 = £0.50
+       Section 104 at £2,101.23/unit   0.000000000045     £0.00 -   £0.00 = £0.00
+  2. 2024-07-01 ACME: sold 5, gain £0.00
+       Section 104 at £10.00/unit                   5    £50.00 -  £50.00 = £0.00
+
+Tax summary for 2024/2025
+"""
+
+
 def _disposal_list(stdout: str) -> str:
     """Return the list of disposals, through the heading after it."""
     start = stdout.index("Disposals in ")
@@ -96,6 +126,16 @@ def test_each_disposal_lists_the_rules_that_priced_it(tmp_path: Path) -> None:
         build_cmd("--year", "2024", "--raw-file", str(raw_file), "--no-report")
     )
     assert _disposal_list(result.stdout) == EXPECTED
+
+
+def test_tiny_quantities_and_losses_are_not_misstated(tmp_path: Path) -> None:
+    """No nonzero quantity reads 0, no price is distorted and no zero is negative."""
+    raw_file = tmp_path / "raw.csv"
+    raw_file.write_text(SMALL_ROWS, encoding="utf-8")
+    result = run_cli(
+        build_cmd("--year", "2024", "--raw-file", str(raw_file), "--no-report")
+    )
+    assert _disposal_list(result.stdout) == SMALL_EXPECTED
 
 
 def test_an_option_grant_is_listed_as_granted() -> None:
