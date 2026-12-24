@@ -1,6 +1,7 @@
-"""Write HMRC's reporting fund dates for the bundled ERI funds into the resources.
+"""Write HMRC's reporting fund dates into the resources.
 
-HMRC's list of reporting funds is a monthly spreadsheet at
+Two files: the dates of each bundled ERI fund, merged, and every entry of
+HMRC's whole list. HMRC's list of reporting funds is a monthly spreadsheet at
 https://www.gov.uk/government/publications/approved-offshore-reporting-funds.
 Contains public sector information licensed under the Open Government Licence v3.0.
 """
@@ -20,6 +21,7 @@ from defusedxml import ElementTree as ET
 
 from cgt_calc import resources
 from cgt_calc.const import ERI_RESOURCE_FOLDER
+from cgt_calc.model import Isin
 from cgt_calc.parsers.eri.raw import ERIRawParser
 
 if TYPE_CHECKING:
@@ -27,6 +29,7 @@ if TYPE_CHECKING:
 
 RESOURCES = Path(resources.__file__).parent
 OUTPUT_FILE = RESOURCES / "reporting_funds.csv"
+LIST_FILE = RESOURCES / "reporting_fund_list.csv"
 COLUMNS = ("ISIN No", "Reporting Fund, with effect from", "Ceased to be an RF on")
 NO_START = "To Be Confirmed"
 NO_END = "no data"
@@ -88,8 +91,12 @@ def merge(isin: str, entries: list[tuple[str, str]]) -> tuple[dt.date, dt.date |
     return start, end
 
 
-def build_rows(ods: Path, isins: set[str]) -> list[list[str]]:
-    """Return a row of HMRC's dates for each of `isins` that HMRC dates."""
+def read_entries(ods: Path) -> dict[str, list[tuple[str, str]]]:
+    """Return the start and end text of each entry HMRC lists, by ISIN.
+
+    A share class whose ISIN is missing ("no data") or not a valid ISIN is
+    left out: no holding can have it.
+    """
     entries: defaultdict[str, list[tuple[str, str]]] = defaultdict(list)
     # Closing the reader closes the file when a check stops it part-way.
     with closing(read_rows(ods)) as rows:
@@ -101,9 +108,32 @@ def build_rows(ods: Path, isins: set[str]) -> list[list[str]]:
         for row in rows:
             row += [""] * (len(header) - len(row))
             # HMRC writes some ISINs in lower case or with spaces around them.
-            if (isin := row[isin_at].upper()) in isins:
+            if (isin := Isin.parse(row[isin_at])) is not None:
                 entries[isin].append((row[start_at], row[end_at]))
+    return entries
 
+
+def list_rows(entries: dict[str, list[tuple[str, str]]]) -> list[list[str]]:
+    """Return a row for each distinct entry of HMRC's whole list, by ISIN.
+
+    A start "To Be Confirmed" and an end "no data" are written empty.
+    """
+    rows = {
+        (
+            isin,
+            "" if start == NO_START else read_date(isin, start).isoformat(),
+            "" if end == NO_END else read_date(isin, end).isoformat(),
+        )
+        for isin, dated in entries.items()
+        for start, end in dated
+    }
+    return [list(row) for row in sorted(rows)]
+
+
+def build_rows(
+    entries: dict[str, list[tuple[str, str]]], isins: set[str]
+) -> list[list[str]]:
+    """Return a row of HMRC's dates for each of `isins` that HMRC dates."""
     output = []
     for isin in sorted(isins):
         if isin not in entries:
@@ -132,21 +162,26 @@ def bundled_isins() -> set[str]:
 def main() -> None:
     """Entry point."""
     parser = argparse.ArgumentParser(
-        description="Write HMRC's reporting fund dates for the bundled ERI funds."
+        description="Write HMRC's reporting fund dates into the resources."
     )
     parser.add_argument(
         "hmrc_list", type=Path, help="HMRC's list of reporting funds (.ods)"
     )
     args = parser.parse_args()
     try:
-        rows = build_rows(args.hmrc_list, bundled_isins())
+        entries = read_entries(args.hmrc_list)
+        files = {
+            OUTPUT_FILE: build_rows(entries, bundled_isins()),
+            LIST_FILE: list_rows(entries),
+        }
     except ValueError as err:
         parser.error(str(err))
-    with OUTPUT_FILE.open("w", encoding="utf8", newline="") as fout:
-        csv.writer(fout, lineterminator="\n").writerows(
-            [["isin", "start", "end"], *rows]
-        )
-    print(f"Wrote {len(rows)} rows to {OUTPUT_FILE}.")
+    for path, rows in files.items():
+        with path.open("w", encoding="utf8", newline="") as fout:
+            csv.writer(fout, lineterminator="\n").writerows(
+                [["isin", "start", "end"], *rows]
+            )
+        print(f"Wrote {len(rows)} rows to {path}.")
 
 
 if __name__ == "__main__":

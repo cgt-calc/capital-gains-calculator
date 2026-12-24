@@ -28,6 +28,7 @@ from tests.utils import (
     T212_HEADER,
     build_cmd,
     final_portfolio,
+    no_eri_figures_warning,
     run_cli,
     stderr_alerts,
     summary_figure,
@@ -37,6 +38,15 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 GOLD_MINERS_UCITS_ISIN = "IE00BQQP9F84"
+# HMRC's list of reporting funds of 4 December 2026 gives each London fund
+# here as a reporting fund from this date, still one; cgt-calc has no excess
+# reported income figures for any of them, so holding one warns.
+REPORTING_FROM = {
+    "IE00BMC38736": "2020-12-01",
+    "IE00BJGWQN72": "2019-09-06",
+    "IE000YYE6WK5": "2023-03-31",
+    GOLD_MINERS_UCITS_ISIN: "2015-01-01",
+}
 # The alias, the ticker it is reported under, its table entry's ISIN and the
 # name Trading 212 gives the security.
 PAIRS = [
@@ -69,6 +79,14 @@ def _alias_only(alias: str, isin: str, name: str) -> list[str]:
         _t212_row("Market buy", "2024-05-01", isin, alias, name, 5, 200),
         _t212_row("Market sell", "2024-09-02", isin, alias, name, 2, 250),
     ]
+
+
+def _alerts(reported: str, isin: str) -> list[str]:
+    """Return the warning a held fund `reported`, ISIN `isin`, gets, if any."""
+    if isin not in REPORTING_FROM:
+        return []
+    status = f"as a reporting fund from {REPORTING_FROM[isin]}"
+    return [no_eri_figures_warning(reported, isin, status)]
 
 
 def _inputs(
@@ -128,7 +146,7 @@ def test_a_us_row_under_an_alias_is_another_security(
 
     result = run_cli(_args(export, raw))
 
-    assert stderr_alerts(result.stderr) == []
+    assert stderr_alerts(result.stderr) == _alerts(reported, isin)
     assert final_portfolio(result.stdout) == {reported: "3.00", alias: "50.00"}
     assert summary_figure(result.stdout, "Gain") == "350.00"
     assert summary_figure(result.stdout, "Loss") == "0.00"
@@ -211,7 +229,7 @@ def test_a_london_row_under_an_alias_joins_only_a_london_line(
 
     result = run_cli(_args(export, raw))
 
-    assert stderr_alerts(result.stderr) == []
+    assert stderr_alerts(result.stderr) == _alerts(reported, isin)
     assert final_portfolio(result.stdout) == holdings
     assert summary_figure(result.stdout, "Gain") == gain
     assert summary_figure(result.stdout, "Loss") == "0.00"
@@ -238,7 +256,7 @@ def test_a_market_on_one_row_covers_the_tickers_other_rows(tmp_path: Path) -> No
 
     result = run_cli(_args(export, raw))
 
-    assert stderr_alerts(result.stderr) == []
+    assert stderr_alerts(result.stderr) == _alerts("SMGB", "IE00BMC38736")
     assert final_portfolio(result.stdout) == {"SMGB": "3.00", "SMH": "10.00"}
     assert summary_figure(result.stdout, "Gain") == "850.00"
 
@@ -350,6 +368,6 @@ def test_a_row_with_no_isin_beside_trading_212s_london_gdx_fund_joins_it(
 
     result = run_cli(_args(export, raw))
 
-    assert stderr_alerts(result.stderr) == []
+    assert stderr_alerts(result.stderr) == _alerts("GDX", GOLD_MINERS_UCITS_ISIN)
     assert final_portfolio(result.stdout) == {"GDX": "13.00"}
     assert summary_figure(result.stdout, "Gain") == "760.00"

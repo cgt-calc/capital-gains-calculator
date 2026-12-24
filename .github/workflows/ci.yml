@@ -172,6 +172,7 @@ jobs:
               "resources/hmrc_exchange_rates/2020.csv",
               "resources/hmrc_exchange_rates_notice.txt",
               "resources/initial_isin_translation.csv",
+              "resources/reporting_fund_list.csv",
               "resources/reporting_funds.csv",
               "resources/reporting_funds_notice.txt",
               "resources/share_prices.csv",

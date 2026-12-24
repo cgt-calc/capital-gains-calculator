@@ -172,6 +172,8 @@ class Matcher:
         # the day's rows. Only the days that record a rename need it, and only
         # to tell a holding of a name's own from what the day put there.
         self._day_open_pools: dict[str, Position] = {}
+        # The runs of days each name had units at a day's end, first and last.
+        self.held_spans: dict[str, list[tuple[dt.date, dt.date]]] = {}
 
     def get_eri(self, symbol: str, date: dt.date) -> ExcessReportedIncome | None:
         """Return Excess Reported Income at specific date for the input symbol.
@@ -205,6 +207,17 @@ class Matcher:
             position = self.run.portfolio.get(symbol)
             if position is not None and position.quantity > 0:
                 self.run.missing_eris.setdefault((isin, date_index), symbol)
+
+    def _record_held(self, day: dt.date) -> None:
+        """Extend each name's run of held days to `day`, or start a new one."""
+        for symbol, position in self.run.portfolio.items():
+            if position.quantity <= 0:
+                continue
+            spans = self.held_spans.setdefault(symbol, [])
+            if spans and spans[-1][1] == day - dt.timedelta(days=1):
+                spans[-1] = (spans[-1][0], day)
+            else:
+                spans.append((day, day))
 
     def _record_missing_eris_matched(
         self, missing_ends: list[tuple[dt.date, str, Isin]], repurchase_day: dt.date
@@ -2351,6 +2364,7 @@ class Matcher:
         # it from nothing.
         self.run.portfolio.clear()
         self.run.spin_off_entries.clear()
+        self.held_spans.clear()
         calculation_log: CalculationLog = defaultdict(dict)
 
         for date_index in (
@@ -2534,6 +2548,7 @@ class Matcher:
                         ] = [maybe_entry]
 
             self._record_missing_eris(date_index)
+            self._record_held(date_index)
             mark_holdings(
                 date_index,
                 self.run.portfolio,
