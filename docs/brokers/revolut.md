@@ -149,7 +149,10 @@ because cgt-calc cannot tell that you have added the tax.
 Check the terminal's **Dividends** list printed after **Final balance**. For each ticker, the value
 after `excluding ... taxed at source` should be the total of the tax you noted in step 1, and the
 amount before it should be the ticker's `DIVIDEND` rows for the tax year plus the RAW `DIVIDEND`
-amounts you entered.
+amounts you entered. If the line goes on to say that some of that tax is left out of the report,
+cgt-calc could not tell which `DIVIDEND` row a `DIVIDEND_TAX` row belongs to, and the report gives
+that tax no relief. cgt-calc prints a warning for each such row: give it the date of its `DIVIDEND`
+row.
 
 With the tax in the report, cgt-calc works out double taxation treaty relief as for any
 [RAW dividend](raw.md#known-limitations), and the PDF report shows it beside the dividend. Unless

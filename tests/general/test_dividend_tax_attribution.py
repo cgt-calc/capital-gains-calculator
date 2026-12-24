@@ -375,20 +375,61 @@ def test_further_withholding_two_payments_could_claim_is_left_out(
 def test_tax_left_out_is_still_summarised(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Tax no payment can claim still shows the broker took it."""
+    """Tax no payment can claim shows the broker took it, and that it is left out.
+
+    10 and 30 are taken on the days of the two payments; the two 5s fall
+    between them, so either payment could claim them and both are left out
+    of the report. The broker took 10 + 5 + 5 + 30 = 50 in all, 5 + 5 = 10
+    of it left out. The total used to say only "excluding 50.00", as though
+    the report counted all of it, while both warnings said it did not.
+    """
     first = dt.date(2024, 6, 3)
-    correction = dt.date(2024, 7, 1)
     second = dt.date(2024, 7, 3)
     transactions = [
         dividend_transaction(first, "FOO", 100),
         dividend_tax_transaction(first, "FOO", 10),
-        dividend_tax_transaction(correction, "FOO", 5),
+        dividend_tax_transaction(dt.date(2024, 6, 29), "FOO", 5),
+        dividend_tax_transaction(dt.date(2024, 7, 1), "FOO", 5),
         dividend_transaction(second, "FOO", 200),
         dividend_tax_transaction(second, "FOO", 30),
     ]
 
     assert _summary_dividend_lines(transactions, capsys) == [
-        "  FOO: 300.00, excluding 45.00 taxed at source (USD)"
+        (
+            "  FOO: 300.00, excluding 50.00 taxed at source, 10.00 of it left out "
+            "of the report (USD)"
+        )
+    ]
+    assert _reported(transactions) == [
+        (first, Decimal(100), Decimal(-10), False),
+        (second, Decimal(200), Decimal(-30), True),
+    ]
+
+
+def test_refund_left_out_is_named_in_the_summary(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A refund no payment can claim is named too, as a refund.
+
+    30 is taken from each payment and 15 refunded between them, which either
+    could claim. The broker took 30 - 15 + 30 = 45 net, while the report
+    counts the two 30s and leaves the 15 refund out.
+    """
+    first = dt.date(2024, 6, 3)
+    second = dt.date(2024, 7, 3)
+    transactions = [
+        dividend_transaction(first, "FOO", 100),
+        dividend_tax_transaction(first, "FOO", 30),
+        dividend_tax_transaction(dt.date(2024, 7, 1), "FOO", -15),
+        dividend_transaction(second, "FOO", 200),
+        dividend_tax_transaction(second, "FOO", 30),
+    ]
+
+    assert _summary_dividend_lines(transactions, capsys) == [
+        (
+            "  FOO: 300.00, excluding 45.00 taxed at source, net of 15.00 refunded "
+            "that is left out of the report (USD)"
+        )
     ]
 
 
@@ -498,7 +539,10 @@ def test_summary_reports_withholding_with_no_dividend(
     transactions = [dividend_tax_transaction(DIVIDEND_DATE, "FOO", 15)]
 
     assert _summary_dividend_lines(transactions, capsys) == [
-        "  FOO: 0.00, excluding 15.00 taxed at source (USD)"
+        (
+            "  FOO: 0.00, excluding 15.00 taxed at source, 15.00 of it left out of "
+            "the report (USD)"
+        )
     ]
     assert _reported(transactions) == []
 
@@ -510,7 +554,8 @@ def test_summary_reports_withholding_beyond_the_limit(
 
     The two views differ here on purpose. The broker took the tax, so the
     summary says so, while the report cannot say which payment it belongs
-    to and leaves it out. The warning raised for it reconciles the two.
+    to and leaves it out. The summary names the part left out, as the
+    warning raised for it does.
     """
     transactions = [
         dividend_transaction(DIVIDEND_DATE, "FOO", 100),
@@ -518,7 +563,10 @@ def test_summary_reports_withholding_beyond_the_limit(
     ]
 
     assert _summary_dividend_lines(transactions, capsys) == [
-        "  FOO: 100.00, excluding 15.00 taxed at source (USD)"
+        (
+            "  FOO: 100.00, excluding 15.00 taxed at source, 15.00 of it left out of "
+            "the report (USD)"
+        )
     ]
     assert _reported(transactions) == [(DIVIDEND_DATE, Decimal(100), Decimal(0), False)]
 

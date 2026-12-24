@@ -88,7 +88,7 @@ if TYPE_CHECKING:
     from .current_price_fetcher import CurrentPriceFetcher
     from .income import IncomeProcessor
     from .isin_converter import IsinConverter
-    from .model import DatePeriod, Isin
+    from .model import DatePeriod, ForeignAmountLog, Isin
     from .share_prices import SharePrices
     from .spin_off_handler import SpinOffHandler
     from .stock_split_planning import KnownSplit
@@ -298,13 +298,16 @@ def _match_gifts_to_rows(
 class FirstPassTotals:
     """Running totals the first pass reports at the end.
 
-    `dividends`, `dividends_tax` and `misc_incomes` are keyed by (symbol,
-    currency); the rest by (broker, currency).
+    `dividends`, `dividends_tax`, `dividends_tax_left_out` and `misc_incomes`
+    are keyed by (symbol, currency); the rest by (broker, currency).
+    `dividends_tax_left_out` is the part of `dividends_tax` that no dividend
+    could claim, which the report leaves out.
     """
 
     balance: dict[tuple[str, CurrencyCode], Decimal]
     dividends: dict[tuple[str, CurrencyCode], Decimal]
     dividends_tax: dict[tuple[str, CurrencyCode], Decimal]
+    dividends_tax_left_out: dict[tuple[str, CurrencyCode], Decimal]
     interests: dict[tuple[str, CurrencyCode], Decimal]
     interest_taxes: dict[tuple[str, CurrencyCode], Decimal]
     misc_incomes: dict[tuple[str, CurrencyCode], Decimal]
@@ -1992,7 +1995,6 @@ class TransactionIngester:
             lambda: Decimal(0)
         )
         dividends: dict[tuple[str, CurrencyCode], Decimal] = defaultdict(Decimal)
-        dividends_tax: dict[tuple[str, CurrencyCode], Decimal] = defaultdict(Decimal)
         # The first dividend row of each symbol, day and currency, to name
         # beside a row in another currency that cannot be added to it.
         first_dividend_rows: dict[
@@ -2256,25 +2258,35 @@ class TransactionIngester:
         # it from the same attribution the report is built from. Tax that
         # matched no dividend is counted under its own date: no dividend row
         # can carry it, but the broker took it and the summary says so. The
-        # warning raised for it explains why the report does not show it.
+        # warning raised for it explains why the report does not show it, and
+        # the summary names that part so that its total agrees with the warning.
         attribution = self.income.dividend_tax_attribution()
-        for (symbol, date), tax in [
-            *attribution.matched.items(),
-            *attribution.unmatched.items(),
-        ]:
-            if self.date_in_tax_year(date) and tax.currency is not None:
-                dividends_tax[symbol, tax.currency] += tax.amount
+        dividends_tax = self._dividend_tax_in_year(attribution.matched)
+        dividends_tax_left_out = self._dividend_tax_in_year(attribution.unmatched)
+        for symbol_and_currency, tax in dividends_tax_left_out.items():
+            dividends_tax[symbol_and_currency] += tax
 
         self.first_pass_report(
             FirstPassTotals(
                 balance=balance,
                 dividends=dividends,
                 dividends_tax=dividends_tax,
+                dividends_tax_left_out=dividends_tax_left_out,
                 interests=interests,
                 interest_taxes=interest_taxes,
                 misc_incomes=misc_incomes,
             )
         )
+
+    def _dividend_tax_in_year(
+        self, log: ForeignAmountLog
+    ) -> dict[tuple[str, CurrencyCode], Decimal]:
+        """Sum the withholding dated in the tax year, by symbol and currency."""
+        totals: dict[tuple[str, CurrencyCode], Decimal] = defaultdict(Decimal)
+        for (symbol, date), tax in log.items():
+            if self.date_in_tax_year(date) and tax.currency is not None:
+                totals[symbol, tax.currency] += tax.amount
+        return totals
 
     def first_pass_report(self, totals: FirstPassTotals) -> None:
         """Print the results of the first pass."""
@@ -2309,6 +2321,17 @@ class TransactionIngester:
             if (symbol, currency) not in totals.dividends and tax <= 0:
                 continue
             tax_str = f", excluding {tax} taxed at source" if tax > 0 else ""
+            left_out = round_decimal(
+                -totals.dividends_tax_left_out.get((symbol, currency), Decimal(0)), 2
+            )
+            # The warnings say this tax is left out of the report, so a total
+            # that counts it names it, or the two would contradict each other.
+            if tax_str and left_out > 0:
+                tax_str += f", {left_out} of it left out of the report"
+            elif tax_str and left_out < 0:
+                tax_str += (
+                    f", net of {-left_out} refunded that is left out of the report"
+                )
             dividend_lines.append(
                 f"{bul}{symbol}: {round_decimal(amount, 2)}{tax_str} ({currency})"
             )
