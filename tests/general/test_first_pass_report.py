@@ -41,6 +41,7 @@ def _dividend_lines(
         balance={},
         dividends=dividends,
         dividends_tax=dividends_tax,
+        dividends_tax_left_out={},
         interests={},
         interest_taxes={},
         misc_incomes={},

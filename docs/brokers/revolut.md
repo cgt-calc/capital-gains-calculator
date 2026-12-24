@@ -151,6 +151,13 @@ after `excluding ... taxed at source` should be the total of the tax you noted i
 amount before it should be the ticker's `DIVIDEND` rows for the tax year plus the RAW `DIVIDEND`
 amounts you entered.
 
+If the line goes on to say that some tax withheld or refunded is left out of the report, cgt-calc
+could not match that tax to a single dividend, so the report does not show it or give it relief. The
+line shows the net amount left out for that ticker and currency in the tax year. Check the warnings
+for the individual amounts and dates. For a `DIVIDEND_TAX` row you entered, check that its RAW
+`DIVIDEND` row from step 2 is there with the same date. For a `DIVIDEND TAX (CORRECTION)` row from
+the CSV, see [Tax corrections](#tax-corrections).
+
 With the tax in the report, cgt-calc works out double taxation treaty relief as for any
 [RAW dividend](raw.md#known-limitations), and the PDF report shows it beside the dividend. Unless
 cgt-calc knows the ticker's ISIN, it takes the company's country from the currency. A `USD` dividend
