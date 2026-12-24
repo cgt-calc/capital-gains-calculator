@@ -571,6 +571,25 @@ def test_summary_reports_withholding_beyond_the_limit(
     assert _reported(transactions) == [(DIVIDEND_DATE, Decimal(100), Decimal(0), False)]
 
 
+def test_left_out_tax_is_not_named_when_the_line_shows_no_tax(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A line that shows no tax taken does not name a part of it as left out.
+
+    15 is refunded on the dividend's own day and 10 withheld 31 days later,
+    too late for any dividend to claim. The year's tax nets to 15 - 10 = 5
+    refunded, so the line shows no tax at all, and the warning alone tells
+    of the 10 left out.
+    """
+    transactions = [
+        dividend_transaction(DIVIDEND_DATE, "FOO", 100),
+        dividend_tax_transaction(DIVIDEND_DATE, "FOO", -15),
+        dividend_tax_transaction(BEYOND_LIMIT_DATE, "FOO", 10),
+    ]
+
+    assert _summary_dividend_lines(transactions, capsys) == ["  FOO: 100.00 (USD)"]
+
+
 def test_withholding_on_its_dividend_date_is_attributed(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
