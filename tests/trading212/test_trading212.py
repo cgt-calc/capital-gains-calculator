@@ -121,6 +121,17 @@ HEADER_2026_UTC = [
     "Time (UTC)" if column == "Time" else column for column in HEADER_2026
 ]
 
+HEADER_CASH_ONLY = [
+    "Action",
+    "Time (UTC)",
+    "Notes",
+    "ID",
+    "Total",
+    "Currency (Total)",
+    "Merchant name",
+    "Merchant category",
+]
+
 
 def _write_csv(path: Path, rows: list[list[str]]) -> None:
     path.write_text("\n".join(",".join(row) for row in rows) + "\n", encoding="utf-8")
@@ -149,6 +160,143 @@ def _cash(
 ) -> list[tuple[Decimal | None, str]]:
     """Return what each transaction does to the cash balance, and in which currency."""
     return [(transaction.amount, transaction.currency) for transaction in transactions]
+
+
+def test_cash_only_export_reads_every_cash_action(tmp_path: Path) -> None:
+    """Recognise and read a cash/card export with no security columns.
+
+    Each row keeps the amount it states, except that a withdrawal takes money
+    out however the export signs it. The conversion takes 50.00 GBP, gives
+    58.00 EUR and charges the 0.10 EUR in its total.
+    """
+    header = HEADER_CASH_ONLY + [
+        column for column in HEADER_2026 if "Currency conversion" in column
+    ]
+    stated = [
+        ("Deposit", "100.00"),
+        ("Withdrawal", "5.00"),
+        ("Card debit", "-12.50"),
+        ("Card credit", "3.00"),
+        ("Card refund", "2.00"),
+        ("Interest on cash", "1.20"),
+        ("Lending interest", "0.04"),
+        ("Result adjustment", "0.75"),
+        ("Spending cashback", "0.50"),
+    ]
+    rows = [
+        _make_row(
+            header,
+            {
+                Trading212Column.ACTION: action,
+                Trading212Column.TIME_UTC: f"2025-04-08 09:00:0{second}",
+                Trading212Column.TOTAL: total,
+                Trading212Column.CURRENCY_TOTAL: "GBP",
+                Trading212Column.TRANSACTION_ID: f"cash-{second}",
+            },
+        )
+        for second, (action, total) in enumerate(stated)
+    ]
+    conversion = _make_conversion_row(
+        header,
+        "-0.10",
+        overrides={
+            Trading212Column.TIME_UTC: "2025-04-09 14:00:00",
+            Trading212Column.CURRENCY_TOTAL: "EUR",
+        },
+    )
+    folder = _prepare_file(tmp_path, [header, *rows, conversion])
+    path = folder / "trading212.csv"
+    assert Trading212Parser.recognise(path.read_text(encoding="utf-8"), path) == [
+        Trading212Parser.kind
+    ]
+
+    transactions = Trading212Parser.load_from_dir(folder)
+
+    assert [(row.action, row.amount, row.currency) for row in transactions] == [
+        (ActionType.TRANSFER, Decimal("100.00"), "GBP"),
+        (ActionType.TRANSFER, Decimal("-5.00"), "GBP"),
+        (ActionType.TRANSFER, Decimal("-12.50"), "GBP"),
+        (ActionType.TRANSFER, Decimal("3.00"), "GBP"),
+        (ActionType.TRANSFER, Decimal("2.00"), "GBP"),
+        (ActionType.INTEREST, Decimal("1.20"), "GBP"),
+        (ActionType.INTEREST, Decimal("0.04"), "GBP"),
+        (ActionType.ADJUSTMENT, Decimal("0.75"), "GBP"),
+        (ActionType.ADJUSTMENT, Decimal("0.50"), "GBP"),
+        (ActionType.ADJUSTMENT, Decimal("-0.10"), "EUR"),
+        (ActionType.ADJUSTMENT, Decimal("-50.00"), "GBP"),
+        (ActionType.ADJUSTMENT, Decimal("58.00"), "EUR"),
+    ]
+    assert all(transaction.symbol is None for transaction in transactions)
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["Market buy", "Market sell", "Dividend (Interest)", "Dividend adjustment"],
+)
+def test_cash_only_export_refuses_security_rows(tmp_path: Path, action: str) -> None:
+    """A security action cannot be interpreted without the stock columns."""
+    folder = _prepare_file(
+        tmp_path,
+        [
+            HEADER_CASH_ONLY,
+            [action, "2025-04-13 01:00:00", "", "trade-1", "5.00", "GBP", "", ""],
+        ],
+    )
+    message = (
+        f"row 2: {action} concerns a security, but this export has none of the "
+        "columns that describe one: Ticker, Name, ISIN, Currency (Price / share), "
+        "No. of shares, Price / share. Export the history again from Trading 212 "
+        "with every data category selected."
+    )
+
+    with pytest.raises(ParsingError, match=re.escape(message) + "$"):
+        Trading212Parser.load_from_dir(folder)
+
+
+def test_cash_only_export_beside_a_full_one_counts_each_row_once(
+    tmp_path: Path,
+) -> None:
+    """The rows both exports give are one deposit and one interest payment.
+
+    The cash-only export has the six columns every such file needs and no
+    others. Interest has no ID in either export, so only its content can match.
+    """
+    cash_header = HEADER_CASH_ONLY[:6]
+    deposit: dict[str | Trading212Column, str] = {
+        Trading212Column.ACTION: "Deposit",
+        Trading212Column.TIME_UTC: "2025-04-08 09:00:00",
+        Trading212Column.TOTAL: "100.00",
+        Trading212Column.CURRENCY_TOTAL: "GBP",
+        Trading212Column.TRANSACTION_ID: "deposit-1",
+    }
+    interest: dict[str | Trading212Column, str] = {
+        Trading212Column.ACTION: "Interest on cash",
+        Trading212Column.TIME_UTC: "2025-04-09 01:00:00",
+        Trading212Column.TOTAL: "1.20",
+        Trading212Column.CURRENCY_TOTAL: "GBP",
+    }
+    folder = _prepare_files(
+        tmp_path,
+        {
+            "cash.csv": [
+                cash_header,
+                _make_row(cash_header, deposit),
+                _make_row(cash_header, interest),
+            ],
+            "full.csv": [
+                HEADER_2026_UTC,
+                _make_row(HEADER_2026_UTC, deposit),
+                _make_row(HEADER_2026_UTC, interest),
+                _trade_row("2025-04-10 10:00:00", "buy-1", header=HEADER_2026_UTC),
+            ],
+        },
+    )
+
+    assert _cash(Trading212Parser.load_from_dir(folder)) == [
+        (Decimal("100.00"), "GBP"),
+        (Decimal("1.20"), "GBP"),
+        (Decimal("-10.00"), "GBP"),
+    ]
 
 
 def test_load_from_dir_accepts_uppercase_csv_extension(tmp_path: Path) -> None:

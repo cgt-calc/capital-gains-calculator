@@ -5,6 +5,8 @@ require several exports, so keep them together in one directory.
 
 Export the Invest account only. Do not include ISA activity: income and capital gains from
 [investments in an ISA do not need to be declared](https://www.gov.uk/individual-savings-accounts/how-isas-work).
+This includes a Cash ISA. Its interest is tax-free, but its export can have the same columns as an
+Invest export with only cash activity, so cgt-calc would read it and report the interest as taxable.
 If you also export the ISA for your own records, keep it in a separate directory. The CSV does not
 identify the account type, so cgt-calc cannot separate the accounts later.
 
@@ -33,6 +35,11 @@ identify the account type, so cgt-calc cannot separate the accounts later.
 5. Download the CSV file.
 6. If your complete history requires multiple exports, repeat the process with consecutive date
     ranges, making sure there are no gaps.
+
+An export with only cash or card activity can leave out the columns for shares, such as `Ticker` and
+`ISIN`. cgt-calc reads it as it is, together with your other exports. It does not replace them:
+without your orders, dividends and earlier deposits the report is incomplete. By default, cgt-calc
+stops if a card payment or withdrawal leaves a cash balance below zero at the end of the day.
 
 The official
 [Trading 212 export instructions](https://helpcentre.trading212.com/hc/en-us/articles/360016898917-Can-I-export-the-trading-data-from-my-account)
