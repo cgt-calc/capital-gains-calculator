@@ -148,3 +148,7 @@
 # HSBC's download names (`reportable income 2025-gb-en-hetf.pdf`, `...-hgfi.pdf`)
 # and two ISIN cells from its reports, quoted in the importer's comments.
 ^hsbc\.py:.*SpellCheck.*`(gb|hetf|hgfi|IE00BKY59G90|ETFIE000XFORJ80)`
+# "about 3 MB" gives the size of a bundled file; "MB" is the usual unit.
+^eri-data\.md:.*ExpandMemoryShorthands
+# `--eri-raw-file` is the option name, quoted in the docstrings.
+^reporting_fund_list\.py:.*SpellCheck.*`eri`

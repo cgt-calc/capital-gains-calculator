@@ -38,6 +38,7 @@ from .model import (
     Position,
 )
 from .non_reporting import fund_statuses, report_non_reporting
+from .reporting_fund_list import report_funds_without_figures
 from .util import round_decimal
 
 if TYPE_CHECKING:
@@ -358,6 +359,11 @@ class CapitalGainsCalculator:
             self.history.disposal_list,
             (self.tax_year_start_date, self.tax_year_end_date),
             self.ingester.today,
+        )
+        report_funds_without_figures(
+            self.matcher.held_spans,
+            self.isin_converter.get_symbol_to_isin_map(),
+            self.history.eri_fund_holdings,
         )
 
         self.income.process_dividends()

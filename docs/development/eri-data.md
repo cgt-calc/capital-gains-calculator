@@ -79,7 +79,15 @@ YYYY-MM-DD. A fund HMRC lists more than once gets one row: the earliest start, a
 date only if every entry has one. A fund with any entry whose start is "To Be Confirmed" gets no
 row, because its dated entries alone could give too late a start.
 
-Regenerate the file whenever you change the bundled ERI data:
+[`reporting_fund_list.csv`](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/resources/reporting_fund_list.csv)
+holds HMRC's whole list, for the warning about a held reporting fund with no ERI figures
+([Funds with no figures](../offshore-funds.md#funds-with-no-figures)). It has the same columns, one
+row for each distinct entry with a valid ISIN, unmerged. A "To Be Confirmed" start is left empty. It
+takes only the ISINs and the two dates: not fund names, CUSIP numbers or the file's metadata. It is
+about 3 MB.
+
+The same script writes both files. Regenerate them whenever you change the bundled ERI data, from
+the latest list:
 
 1. Download "List of reporting funds A to Z" from HMRC's page. It is an `.ods` spreadsheet, updated
     every month.
@@ -91,7 +99,9 @@ Regenerate the file whenever you change the bundled ERI data:
 
 3. Check the **WARNING** lines. Each names a bundled fund that gets no row, because an entry for it
     in HMRC's list gives its start as "To Be Confirmed", or the list does not include it. Review the
-    change with `git diff -- cgt_calc/resources/reporting_funds.csv`.
+    change with `git diff -- cgt_calc/resources/reporting_funds.csv`. The whole list changes every
+    month, too much to read line by line; check how many lines changed with `git diff --stat`. Name
+    the spreadsheet you used, such as `20261204_Master-Weblist.ods`, in the pull request.
 4. Run the script's tests:
 
     ```shell
@@ -104,17 +114,20 @@ Regenerate the file whenever you change the bundled ERI data:
     exceptions; if it is not listed, check the ISIN in the ERI data. The test also fails once HMRC
     confirms `IE00BYZNF849`'s start and the fund gets a row: then remove it from the exceptions and
     from the test's docstring.
+5. Run the whole test suite. Some tests hold real funds and expect their dates from the whole list.
+    If HMRC changed an entry one of them uses, update the expected dates from the new list.
 
-The script stops without changing the file when a date or column in HMRC's list is not in the form
-it expects. It also stops when HMRC lists a bundled fund twice with a gap between the date it ceased
-to be a reporting fund and the date it became one again, as one row cannot record that. Open an
-issue with the fund's ISIN and HMRC's entries for it.
+The script stops without changing either file when a date or column in HMRC's list is not in the
+form it expects. It also stops when HMRC lists a bundled fund twice with a gap between the date it
+ceased to be a reporting fund and the date it became one again, as one row cannot record that. Open
+an issue with the fund's ISIN and HMRC's entries for it.
 
 HMRC publishes the list under the
 [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
-The dates file contains public sector information licensed under the Open Government Licence v3.0.
+Neither the page nor the spreadsheet states an exception. Both dates files contain public sector
+information licensed under the Open Government Licence v3.0.
 [`reporting_funds_notice.txt`](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/resources/reporting_funds_notice.txt)
-beside it carries this attribution into every package of cgt-calc.
+beside them carries this attribution into every package of cgt-calc.
 
 ## Yearly refresh
 
@@ -136,5 +149,5 @@ Repeat the refresh in late summer for reports that came out late.
 
 - Updated resource CSV(s) under `cgt_calc/resources/eri/`
 - Any new rows in `cgt_calc/resources/initial_isin_translation.csv`
-- [Regenerated `cgt_calc/resources/reporting_funds.csv`](#reporting-fund-dates)
+- [Regenerated `cgt_calc/resources/reporting_funds.csv` and `reporting_fund_list.csv`](#reporting-fund-dates)
 - Updated bundled-data list in [Offshore funds (ERI)](../offshore-funds.md#bundled-data)

@@ -83,6 +83,9 @@ def run_script(
     write_ods(ods, rows)
     output = tmp_path / "reporting_funds.csv"
     monkeypatch.setattr(import_reporting_funds, "OUTPUT_FILE", output)
+    monkeypatch.setattr(
+        import_reporting_funds, "LIST_FILE", tmp_path / "reporting_fund_list.csv"
+    )
     monkeypatch.setattr(sys, "argv", ["import_reporting_funds.py", str(ods)])
     import_reporting_funds.main()
     return output
@@ -160,6 +163,50 @@ def test_writes_hmrc_dates_for_each_bundled_fund(
     assert f"Wrote 8 rows to {output}.\n" in out
 
 
+def test_writes_each_entry_of_hmrc_whole_list(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every entry with a valid ISIN gets a row, as HMRC gives it, unmerged.
+
+    None of these funds has bundled ERI data, so a gap that the bundled dates
+    file refuses is kept here as two rows. "To Be Confirmed" and "no data"
+    are written empty. Rows sort by ISIN, then start, so an empty start
+    comes first.
+    """
+    run_script(
+        tmp_path,
+        monkeypatch,
+        [
+            HEADER,
+            entry("lu1681046931 ", "01/10/2019", "no data"),
+            entry("LU2280335451", "29/01/2022", "no data"),
+            entry("LU2280335451", "To Be Confirmed", "28/01/2022"),
+            # Left the regime and came back: both entries kept.
+            entry("IE00B66MZ845", "01/01/2012", "01/04/2020"),
+            entry("IE00B66MZ845", "02/06/2021", "no data"),
+            # The same entry twice: one row.
+            entry("IE00B66MZ845", "01/01/2012", "01/04/2020"),
+            # Too short, and a wrong check digit: no row.
+            entry("LU061528531", "01/01/2015", "no data"),
+            entry("LU1681046932", "01/01/2015", "no data"),
+            entry("no data", "01/01/2015", "no data"),
+        ],
+    )
+
+    output = tmp_path / "reporting_fund_list.csv"
+    assert output.read_text(encoding="utf8") == (
+        "isin,start,end\n"
+        "IE00B66MZ845,2012-01-01,2020-04-01\n"
+        "IE00B66MZ845,2021-06-02,\n"
+        "LU1681046931,2019-10-01,\n"
+        "LU2280335451,,2022-01-28\n"
+        "LU2280335451,2022-01-29,\n"
+    )
+    assert f"Wrote 5 rows to {output}.\n" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     ("rows", "message"),
     [
@@ -180,6 +227,11 @@ def test_writes_hmrc_dates_for_each_bundled_fund(
             id="date in another format",
         ),
         pytest.param(
+            [HEADER, entry("LU1681046931", "2019-10-01", "no data")],
+            "LU1681046931: '2019-10-01' in HMRC's list is not a DD/MM/YYYY date.",
+            id="date in another format, fund without bundled data",
+        ),
+        pytest.param(
             [
                 [*HEADER[:-1], "Ceased to be a reporting fund on"],
                 entry("IE00B2NPL135", "10/07/2010", "14/08/2025"),
@@ -196,13 +248,14 @@ def test_refuses_dates_it_cannot_record(
     rows: list[list[str]],
     message: str,
 ) -> None:
-    """The script stops, and leaves the dates file as it was."""
+    """The script stops, and leaves both dates files as they were."""
     with pytest.raises(SystemExit) as exit_info:
         run_script(tmp_path, monkeypatch, rows)
 
     assert exit_info.value.code == 2
     assert capsys.readouterr().err.endswith(f"error: {message}\n")
     assert not (tmp_path / "reporting_funds.csv").exists()
+    assert not (tmp_path / "reporting_fund_list.csv").exists()
 
 
 def test_every_bundled_eri_fund_has_reporting_fund_dates() -> None:

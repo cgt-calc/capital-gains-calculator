@@ -14,6 +14,7 @@ from cgt_calc.parsers.freetrade import COLUMNS, FreetradeColumn, FreetradeParser
 from tests.utils import (
     assert_stdout_matches,
     build_cmd,
+    no_eri_figures_warning,
     report_path,
     run_cli,
     stderr_alerts,
@@ -151,7 +152,13 @@ def test_run_with_freetrade_file(request: pytest.FixtureRequest) -> None:
         report_path(request),
     )
     result = run_cli(cmd)
-    assert stderr_alerts(result.stderr) == [], "Run with example files generated errors"
+    # HMRC's list of reporting funds gives Invesco's S&P 500 fund as one from
+    # 2010-05-25, and cgt-calc has no excess reported income figures for it.
+    assert stderr_alerts(result.stderr) == [
+        no_eri_figures_warning(
+            "SPXP", "IE00B3YCGJ38", "as a reporting fund from 2010-05-25"
+        )
+    ], "Run with example files generated errors"
     expected_file = Path("tests") / "freetrade" / "data" / "expected_output.txt"
     assert_stdout_matches(result, cmd, expected_file)
 

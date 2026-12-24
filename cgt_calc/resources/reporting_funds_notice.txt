@@ -1,5 +1,5 @@
-reporting_funds.csv holds dates from HM Revenue & Customs' list of approved offshore
-reporting funds:
+reporting_funds.csv and reporting_fund_list.csv hold dates from HM Revenue & Customs'
+list of approved offshore reporting funds:
 https://www.gov.uk/government/publications/approved-offshore-reporting-funds
 
 Contains public sector information licensed under the Open Government Licence v3.0:
