@@ -1599,7 +1599,12 @@ class TransactionIngester:
         )
         # Also before them: a nil report or one for a period of non-residence
         # is still a report, so its period end is not missing.
-        self.history.eri_fund_period_ends[transaction.isin].add(transaction.date)
+        ends = self.history.eri_fund_period_ends[transaction.isin]
+        # The first row for a period is the one kept: a later one is a
+        # duplicate or refused below.
+        if not transaction.price and transaction.date not in ends:
+            self.history.eri_fund_nil_ends[transaction.isin].add(transaction.date)
+        ends.add(transaction.date)
         self.history.eri_fund_holdings[transaction.isin].update(
             symbol for symbol in known | renamed if symbol
         )

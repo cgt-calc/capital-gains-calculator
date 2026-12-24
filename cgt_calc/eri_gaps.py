@@ -66,6 +66,36 @@ def reporting_fund_dates() -> dict[str, tuple[dt.date, dt.date | None]]:
     }
 
 
+def adjusted_period_ends(
+    rows_by_isin: Mapping[Isin, Collection[dt.date]],
+    nil_by_isin: Mapping[Isin, Collection[dt.date]],
+) -> dict[Isin, set[dt.date]]:
+    """Return each fund's period ends, a closure report moved to its end date.
+
+    Providers such as SSGA and Invesco list a share class that closed during
+    the fund's year once more, at the year end, with a nil figure and "No" for
+    whether it remains a reporting fund: the report for the period that ended
+    at the closure. So a fund's only row after HMRC's end date, if nil and within a
+    year of it, stands for the end date, and the end date stands. A figure,
+    or a second report, after the end date shows the fund carried on.
+    """
+    dates = reporting_fund_dates()
+    ends = {}
+    for isin, rows in rows_by_isin.items():
+        ends[isin] = set(rows)
+        end = dates[isin][1] if isin in dates else None
+        if end is None:
+            continue
+        later = [row for row in rows if row > end]
+        if (
+            len(later) == 1
+            and later[0] in nil_by_isin.get(isin, ())
+            and later[0] <= _step(end, PERIOD_MONTHS)
+        ):
+            ends[isin] = ends[isin] - set(later) | {end}
+    return ends
+
+
 def _step(anchor: dt.date, months: int) -> dt.date:
     """Return the date `months` from `anchor`, kept at a month end if it is one."""
     day = anchor + relativedelta(months=months)
