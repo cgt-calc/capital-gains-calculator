@@ -95,15 +95,16 @@ def stderr_alerts(stderr: str) -> list[str]:
 def no_eri_figures_warning(names: str, isin: str, status: str) -> str:
     """Return the warning about a held reporting fund with no ERI figures."""
     return (
-        f"WARNING: HMRC's list shows {names} (ISIN {isin}) {status}, and you held "
-        "units while it was one, but cgt-calc has no excess reported income "
-        "figures for it. If the fund reported excess income for a period you held "
-        "units at the end of, that income is missing from your income and from "
-        "the cost of your units, so a gain on them may be shown too high. A newer "
-        "cgt-calc may include its figures: upgrade first. If the latest release "
-        "still lacks them, add them from the fund's reports with --eri-raw-file, "
-        "entering 0 for a period the report states as nil. See "
-        "https://cgt-calc.uk/offshore-funds/#funds-with-no-figures"
+        f"WARNING: HMRC's list shows {names} (ISIN {isin}) {status}, and you may "
+        "have held units while it was one, but cgt-calc has no excess reported "
+        "income figures for it. If you are taxed in the UK on excess income it "
+        "reported for a period you held units at the end of, that income is "
+        "missing from your income and from the cost of your units, so a gain on "
+        "them may be shown too high. A newer cgt-calc may include its figures: "
+        "upgrade first. If the latest release still lacks them, check that it was "
+        "a reporting fund while you held units, and add the figures from its "
+        "reports with --eri-raw-file, entering 0 for a period the report states "
+        "as nil. See https://cgt-calc.uk/offshore-funds/#funds-with-no-figures"
     )
 
 

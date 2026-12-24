@@ -10,7 +10,8 @@ for funds with no bundled ERI figures, held under made-up names:
 - MIXED, LU2280335451: start "To Be Confirmed" until 2022-01-28, and a
   reporting fund again from 2022-01-29;
 - SLIP, IE00BZ16DV34: a reporting fund from 2016-03-01 to 0224-09-11, an end
-  before its start, so read as still one.
+  before its start, so read as still one;
+- ONEDAY, GB00B02F7788: a reporting fund from 2010-06-01 to 2010-06-01.
 
 Units count as held on a day when the holding has them at its end. Trades
 are in pounds, so no exchange rate is needed.
@@ -36,6 +37,7 @@ TRANSLATIONS = (
     "LU0511383928,TBC\n"
     "LU2280335451,MIXED\n"
     "IE00BZ16DV34,SLIP\n"
+    "GB00B02F7788,ONEDAY\n"
     "IE00BFMXXD54,VUAG\n"
     "US0378331005,AAPL\n"
 )
@@ -212,6 +214,11 @@ def test_warns_once_for_two_names_of_one_fund(tmp_path: Path) -> None:
             id="sold before its start, bought after its end",
         ),
         pytest.param(
+            ["2020-05-01,BUY,ONEDAY,10,40.00,0.00,GBP"],
+            (),
+            id="bought after its start and end on one day",
+        ),
+        pytest.param(
             [
                 "2020-05-01,BUY,CAC,10,40.00,0.00,GBP",
                 "2020-12-01,SELL,CAC,10,40.00,0.00,GBP",
@@ -245,9 +252,10 @@ def test_no_warning(tmp_path: Path, trades: list[str], reports: tuple[str]) -> N
     CAC sold on its start date, 2019-10-01, was last held at the end of
     2019-09-30. CROWN bought on 2020-04-02 is held only after its end date;
     held from 2011-06-01 to 2011-11-30 and from 2020-05-01, never between its
-    start, 2012-01-01, and its end, 2020-04-01. A
-    nil figure for CAC's period ending 2020-09-30 is a figure; the units held
-    from 2020-05-01 to 2020-11-30 reach no other period end it would predict.
+    start, 2012-01-01, and its end, 2020-04-01. ONEDAY's end on its start date
+    is a real end, so units bought in 2020 are held after it. A nil figure for
+    CAC's period ending 2020-09-30 is a figure; the units held from 2020-05-01
+    to 2020-11-30 reach no other period end it would predict.
     VUAG (IE00BFMXXD54), a reporting fund from 2019-05-14, has bundled
     figures; held to 2020-06-14, it reaches none of its 30 June period ends,
     so no dollar figure needs a rate. AAPL's ISIN is not on HMRC's list;

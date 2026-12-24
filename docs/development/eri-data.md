@@ -100,8 +100,8 @@ the latest list:
 3. Check the **WARNING** lines. Each names a bundled fund that gets no row, because an entry for it
     in HMRC's list gives its start as "To Be Confirmed", or the list does not include it. Review the
     change with `git diff -- cgt_calc/resources/reporting_funds.csv`. The whole list changes every
-    month; check its size with `git diff --stat`, and name the spreadsheet you used, such as
-    `20261204_Master-Weblist.ods`, in the pull request.
+    month, too much to read line by line; check how many lines changed with `git diff --stat`. Name
+    the spreadsheet you used, such as `20261204_Master-Weblist.ods`, in the pull request.
 4. Run the script's tests:
 
     ```shell

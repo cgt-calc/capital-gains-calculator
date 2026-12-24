@@ -152,28 +152,29 @@ Besides its figures, cgt-calc bundles HMRC's whole
 [list of reporting funds](https://www.gov.uk/government/publications/approved-offshore-reporting-funds).
 If you held units of a fund on that list, at the end of a day between the dates HMRC gives it as a
 reporting fund, and cgt-calc has no ERI figure for it at all, cgt-calc warns. Without a figure it
-cannot predict the fund's period ends, so the warning names the fund and the dates of an entry in
-HMRC's list you held units during, not the missing periods. Any ERI for a period you held units at
-the end of is then left out of your income and of the cost of your units, so a gain on them may be
-shown too high.
+cannot predict the fund's period ends, so the warning names the fund and an entry in HMRC's list
+whose dates overlap your holding, not the missing periods. Any ERI you are taxed on for a period you
+held units at the end of is then left out of your income and of the cost of your units, so a gain on
+them may be shown too high.
 
 To fix it, follow the steps above: upgrade first, then add the fund's figure for each period you
 held units at the end of with `--eri-raw-file`, entering 0 where the report states nil. Once the
-fund has a figure, cgt-calc checks it for missing periods as described above.
+fund has a figure, cgt-calc checks it for missing periods as described above. If the fund was not a
+reporting fund while you held units, see [Unsupported functionality](#unsupported-functionality).
 
 The warning never stops a run, and it has limits:
 
-- It needs the holding's ISIN, from your broker's export or your
+- It needs the holding's ISIN, from your broker's export, cgt-calc's bundled list of tickers or your
     [ISIN translation](extra-data-and-options.md#isin-to-ticker-translation) file.
 - It uses the copy of HMRC's list in your release. HMRC updates the list every month, so a fund
     added since is not checked.
 - Where HMRC gives a fund's start as "To Be Confirmed", cgt-calc treats it as a reporting fund on
     every day up to its end date, or on every day if it has none. Where HMRC gives an end date
-    before the start, cgt-calc ignores the end date.
-- It does not use `--non-uk-resident-periods`. ERI is not taxed in the UK when its fund distribution
-    date falls in a period you were not UK resident
-    ([Years you were not UK resident](#years-you-were-not-uk-resident)), so a period like that needs
-    no figure.
+    before the start, cgt-calc ignores the end date. In both cases it can warn about a time the fund
+    was not a reporting fund.
+- It does not use `--non-uk-resident-periods`, so it can warn when no figure is needed. ERI is not
+    taxed in the UK when its fund distribution date falls in a period you were not UK resident
+    ([Years you were not UK resident](#years-you-were-not-uk-resident)).
 
 ## Exchange rate
 

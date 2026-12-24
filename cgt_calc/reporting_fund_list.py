@@ -74,33 +74,38 @@ def report_funds_without_figures(
     `reports` the names that each fund's ERI rows, bundled or from
     `--eri-raw-file`, reach. The missing-period checks cover those names.
     """
-    listed = listed_periods({owners[name] for name in held if name in owners})
     reached = {name for names in reports.values() for name in names}
+    unreached = {
+        name: owners[name]
+        for name in sorted(held)
+        if name in owners and name not in reached
+    }
+    if not unreached:
+        return
+    listed = listed_periods(set(unreached.values()))
     found: dict[Isin, tuple[list[str], Period]] = {}
-    for name, spans in sorted(held.items()):
-        isin = owners.get(name)
-        if isin is None or name in reached or isin not in listed:
-            continue
-        for period in listed[isin]:
+    for name, isin in unreached.items():
+        for period in listed.get(isin, ()):
             start, end = period
             if any(
                 (start is None or start <= last) and (end is None or first <= end)
-                for first, last in spans
+                for first, last in held[name]
             ):
                 found.setdefault(isin, ([], period))[0].append(name)
                 break
 
     for isin, (names, period) in found.items():
         LOGGER.warning(
-            "HMRC's list shows %s (ISIN %s) %s, and you held units while it was "
-            "one, but cgt-calc has no excess reported income figures for it. If "
-            "the fund reported excess income for a period you held units at the "
-            "end of, that income is missing from your income and from the cost of "
-            "your units, so a gain on them may be shown too high. A newer "
-            "cgt-calc may include its figures: upgrade first. If the latest "
-            "release still lacks them, add them from the fund's reports with "
-            "--eri-raw-file, entering 0 for a period the report states as nil. "
-            "See %s",
+            "HMRC's list shows %s (ISIN %s) %s, and you may have held units while "
+            "it was one, but cgt-calc has no excess reported income figures for "
+            "it. If you are taxed in the UK on excess income it reported for a "
+            "period you held units at the end of, that income is missing from "
+            "your income and from the cost of your units, so a gain on them may "
+            "be shown too high. A newer cgt-calc may include its figures: upgrade "
+            "first. If the latest release still lacks them, check that it was a "
+            "reporting fund while you held units, and add the figures from its "
+            "reports with --eri-raw-file, entering 0 for a period the report "
+            "states as nil. See %s",
             ", ".join(names),
             isin,
             _describe(period),
