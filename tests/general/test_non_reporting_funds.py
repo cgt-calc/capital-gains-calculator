@@ -753,6 +753,10 @@ def test_a_closed_fund_held_after_its_end_date_has_no_later_period(
     [
         pytest.param(((2025, 6, 30, "0.10"),), id="a figure"),
         pytest.param(
+            ((2025, 6, 30, "0.00001"), (2025, 6, 30, "0.00")),
+            id="a figure and a nil duplicate",
+        ),
+        pytest.param(
             ((2024, 12, 31, "0.00"), (2025, 6, 30, "0.00")), id="two nil figures"
         ),
         pytest.param(((2025, 10, 12, "0.00"),), id="a nil figure a year after"),
@@ -764,7 +768,8 @@ def test_a_figure_after_the_end_date_shows_the_fund_carried_on(
     """Reports for periods after LGMLP's end date, 2024-10-11.
 
     A figure, a second report, or a report for a period ending more than a
-    year after the end date is no closed class's last report: the fund
+    year after the end date is no closed class's last report (a nil duplicate
+    of the figure is skipped, and leaves the figure): the fund
     reported after 2024-10-11, so it did not stop being a reporting fund then,
     and a sale on 2024-11-12 is an ordinary disposal. The units were sold
     before these periods ended, so the figures are not used.
@@ -841,6 +846,33 @@ def test_a_nil_figure_after_the_end_date_keeps_it(
             f"reporting fund on 2024-10-11, and your disposal on {day} emptied the "
             "holding. cgt-calc treats this as the fund's closure"
         ) in result.stderr
+
+
+def test_a_nil_figure_a_calendar_year_on_keeps_the_end_date(tmp_path: Path) -> None:
+    """IE00BMYDMD58 stopped on 2023-05-19, with a nil figure for 2024-05-19.
+
+    A year from 2023-05-19 is 2024-05-19, 366 days on across 29 February 2024,
+    so the figure is the closure's and the end date stands: a sale on
+    2023-06-21, 33 days after it, stops.
+    """
+    result = _run(
+        tmp_path,
+        [
+            "2023-05-02,BUY,LGCLOSED,10,20.00,5.00,GBP",
+            "2023-06-21,SELL,LGCLOSED,10,18.00,5.00,GBP",
+        ],
+        "--year",
+        "2023",
+        reports=(_report(dt.date(2024, 5, 19), "0.00", "IE00BMYDMD58"),),
+        translations="IE00BMYDMD58,LGCLOSED",
+    )
+
+    assert result.returncode == 1
+    assert (
+        "ERROR: cgt-calc cannot calculate the disposal of LGCLOSED (ISIN "
+        "IE00BMYDMD58) on 2023-06-21. HMRC's list shows the fund stopped being a "
+        "reporting fund on 2023-05-19."
+    ) in result.stderr
 
 
 @pytest.mark.parametrize(

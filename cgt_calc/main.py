@@ -20,7 +20,7 @@ from .const import (
 )
 from .dates import get_tax_year_end, get_tax_year_start, is_date
 from .eri_gaps import (
-    closing_period_ends,
+    adjusted_period_ends,
     predict_missing_period_ends,
     report_missing_eris,
 )
@@ -326,7 +326,7 @@ class CapitalGainsCalculator:
         self._warn_unmatched_cgt_exempt_tickers()
         self._warn_unmatched_interest_fund_tickers()
         self._warn_unlinked_london_holdings()
-        period_ends = closing_period_ends(
+        period_ends = adjusted_period_ends(
             self.history.eri_fund_period_ends, self.history.eri_fund_nil_ends
         )
         # A period that has not ended yet has no report missing.

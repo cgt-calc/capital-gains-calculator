@@ -66,11 +66,11 @@ def reporting_fund_dates() -> dict[str, tuple[dt.date, dt.date | None]]:
     }
 
 
-def closing_period_ends(
+def adjusted_period_ends(
     rows_by_isin: Mapping[Isin, Collection[dt.date]],
     nil_by_isin: Mapping[Isin, Collection[dt.date]],
 ) -> dict[Isin, set[dt.date]]:
-    """Return each fund's period ends, a closed fund's last report at its end date.
+    """Return each fund's period ends, a closure report moved to its end date.
 
     Providers such as SSGA and Invesco list a share class that closed during
     the fund's year once more, at the year end, with a nil figure and "No" for
