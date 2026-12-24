@@ -16,6 +16,10 @@ Portfolio at the end of 2022/2023 tax year
   FOO: 1,550.00, £14,982.06
   U.S. Equity Index Fund - Accumulation: 0.92, £400.00
 
+Disposals in 2022/2023 (costs include sale fees)
+  1. 2022-07-17 BAR: sold 1, gain £2.20
+       Section 104 at £101.86/unit   1   £104.06 - £101.86 = £2.20
+
 Tax summary for 2022/2023
 
 Capital gains

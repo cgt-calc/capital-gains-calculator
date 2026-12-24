@@ -7,6 +7,14 @@ Final balance
 Portfolio at the end of 2023/2024 tax year
   (none)
 
+Disposals in 2023/2024 (costs include sale fees)
+  1. 2023-10-24 BAR: sold 300, gain £1,293.81
+       Section 104 at £109.17/unit    300    £34,046.25 -  £32,752.45 =  £1,293.81
+  2. 2024-01-08 FOO: sold 500, gain £3,575.82
+       Section 104 at £71.89/unit     500    £39,522.63 -  £35,946.81 =  £3,575.82
+  3. 2024-02-26 QUX: sold 1300, gain £10,472.55
+       Section 104 at £126.18/unit   1300   £174,513.62 - £164,041.08 = £10,472.55
+
 Tax summary for 2023/2024
 
 Capital gains

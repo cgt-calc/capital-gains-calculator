@@ -7,6 +7,10 @@ Final balance
 Portfolio at the end of 2023/2024 tax year
   GOOG: 22.62, £2,043.24
 
+Disposals in 2023/2024 (costs include sale fees)
+  1. 2023-08-31 GOOG: sold 14.4, gain £44.69
+       Bed and breakfast 2023-09-25   14.4   £1,541.02 - £1,496.33 = £44.69
+
 Tax summary for 2023/2024
 
 Capital gains

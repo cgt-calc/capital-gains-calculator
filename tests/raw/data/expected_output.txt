@@ -17,6 +17,14 @@ Portfolio at the end of 2022/2023 tax year
   META: 119.00, £18,042.21
   OPRA: 120.00, £492.03
 
+Disposals in 2022/2023 (costs include sale fees)
+  1. 2022-08-10 META: sold 50, loss £62.69
+       Bed and breakfast 2022-08-15   50   £7,460.82 - £7,523.51 =    £-62.69
+  2. 2022-11-10 META: sold 20, loss £1,131.65
+       Section 104 at £151.62/unit    20   £1,900.70 - £3,032.35 = £-1,131.65
+  3. 2022-11-14 META: sold 20, loss £971.78
+       Section 104 at £151.62/unit    20   £2,060.57 - £3,032.35 =   £-971.78
+
 Tax summary for 2022/2023
 
 Capital gains

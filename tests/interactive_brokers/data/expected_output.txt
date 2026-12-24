@@ -11,6 +11,10 @@ Dividends
 Portfolio at the end of 2025/2026 tax year
   CNX1: 2.00, £2,007.83
 
+Disposals in 2025/2026 (costs include sale fees)
+  1. 2025-08-15 CNX1: sold 2, loss £8.83
+       Section 104 at £1,003.91/unit   2   £2,002.00 - £2,010.83 = £-8.83
+
 Tax summary for 2025/2026
 
 Capital gains

@@ -21,6 +21,18 @@ Portfolio at the end of 2020/2021 tax year
   VNRG: 1.00, £8.91
   VUAG: 30.50, £643.46
 
+Disposals in 2020/2021 (costs include sale fees)
+  1. 2020-06-03 VUAG: sold 254, gain £148.45
+       Same day                        154    £3,569.61 - £3,577.09 =     £-7.49
+       Bed and breakfast 2020-07-02   30.5      £706.97 -   £739.19 =    £-32.22
+       Section 104 at £20.42/unit     69.5    £1,610.96 - £1,422.80 =    £188.16
+  2. 2020-06-06 VUAG: sold 90, gain £65.20
+       Same day                         90    £2,420.54 - £2,355.34 =     £65.20
+  3. 2021-02-01 GME: sold 200, gain £24,792.20
+       Section 104 at £38.31/unit      200   £32,453.25 - £7,661.05 = £24,792.20
+  4. 2021-04-01 GOOG: sold 40, gain £164.72
+       Section 104 at £72.77/unit       40    £3,075.58 - £2,910.86 =    £164.72
+
 Tax summary for 2020/2021
 
 Capital gains

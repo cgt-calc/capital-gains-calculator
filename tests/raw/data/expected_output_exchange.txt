@@ -9,6 +9,16 @@ Portfolio at the end of 2024/2025 tax year
   BNB: 0.99, £396.00
   SOL: 50.00, £8,004.00
 
+Disposals in 2024/2025 (costs include sale fees)
+  1. 2024-06-03 BTC: sold 0.5, gain £4,998.00
+       Section 104 at £30,000.00/unit     0.5   £20,000.00 - £15,002.00 = £4,998.00
+  2. 2024-06-03 BNB: sold 0.01, gain £0.00
+       Section 104 at £400.00/unit       0.01        £4.00 -      £4.00 =     £0.00
+  3. 2024-08-15 ETH: sold 4.004, loss £4.80
+       Section 104 at £2,000.20/unit    4.004    £8,008.00 -  £8,012.80 =    £-4.80
+  4. 2025-01-10 ETH: sold 5.996, gain £2,991.80
+       Section 104 at £2,000.20/unit    5.996   £14,990.00 - £11,998.20 = £2,991.80
+
 Tax summary for 2024/2025
 
 Capital gains
