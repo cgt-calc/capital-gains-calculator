@@ -266,7 +266,7 @@ cgt-calc does not support:
 
     If the fund published a report for a period before HMRC's start date, or after its end date, add
     its figure with `--eri-raw-file`: cgt-calc then takes the report's dates over HMRC's. A single
-    nil figure after the end date does not count (see
+    nil figure for a period ending within a year after HMRC's end date does not count (see
     [Missing reporting periods](#missing-reporting-periods)): add the fund's next report as well.
 
     When a fund becomes a reporting fund and your units show a gain, you can elect to be taxed then
