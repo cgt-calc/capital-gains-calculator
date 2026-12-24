@@ -4776,8 +4776,8 @@ def test_an_unexpected_error_prints_its_traceback_then_how_to_report_it(
     ("export", "message"),
     [
         pytest.param(
-            "Action,Time,Ticker,Name,Currency (Price / share)\n"
-            "ADR Fee,2024-12-02 12:00:00,,,\n",
+            "Action,Time,ISIN,Ticker,Name,Currency (Price / share)\n"
+            "ADR Fee,2024-12-02 12:00:00,,,,\n",
             "row 2: Unknown action: ADR Fee",
             id="unknown action",
         ),

@@ -1441,8 +1441,47 @@ def _vanguard_without_tables(path: Path) -> None:
                 ("Action", "Action"),
                 ("Ticker", "Ticker"),
                 ("Name", "Name"),
+                ("ISIN", "ISIN"),
                 ("Currency (Price / share)", "Currency (Price / share)"),
                 ("Time", "Time or Time (UTC)"),
+            )
+        ),
+        # A cash-only export has no column for a security at all. One such
+        # column makes the file an investment export with the others missing.
+        *(
+            pytest.param(
+                "a.csv",
+                lambda path, header=header: _write(path, f"{header}\n"),
+                "--trading212-dir",
+                f"row 1: Missing column(s) {missing}\n",
+                id=f"Trading 212 cash-only, {case}",
+            )
+            for case, header, missing in (
+                (
+                    "no Notes",
+                    "Action,Time (UTC),ID,Total,Currency (Total)",
+                    "Notes",
+                ),
+                (
+                    "no ID",
+                    "Action,Time (UTC),Notes,Total,Currency (Total)",
+                    "ID",
+                ),
+                (
+                    "no Total",
+                    "Action,Time (UTC),Notes,ID,Currency (Total)",
+                    "Total",
+                ),
+                (
+                    "no Currency (Total)",
+                    "Action,Time (UTC),Notes,ID,Total",
+                    "Currency (Total)",
+                ),
+                (
+                    "with ISIN",
+                    "Action,Time (UTC),ISIN,Notes,ID,Total,Currency (Total)",
+                    "Ticker, Name, Currency (Price / share)",
+                ),
             )
         ),
         pytest.param(

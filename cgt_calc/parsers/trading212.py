@@ -104,12 +104,22 @@ class Trading212Column(StrEnum):
 BROKER_NAME: Final = "Trading212"
 
 COLUMN_SET: Final[set[str]] = {column.value for column in Trading212Column}
+# Without the ISIN, a dividend in two exports counts twice and a split the
+# exports leave out goes unnoticed. Its cells may be blank.
 REQUIRED_SECURITY_COLUMNS: Final = (
     Trading212Column.TICKER,
     Trading212Column.NAME,
+    Trading212Column.ISIN,
     Trading212Column.CURRENCY_PRICE_PER_SHARE,
 )
+SECURITY_COLUMNS: Final = (
+    *REQUIRED_SECURITY_COLUMNS,
+    Trading212Column.NO_OF_SHARES,
+    Trading212Column.PRICE_PER_SHARE,
+)
 CASH_EXPORT_COLUMNS: Final = (
+    Trading212Column.NOTES,
+    Trading212Column.TRANSACTION_ID,
     Trading212Column.TOTAL,
     Trading212Column.CURRENCY_TOTAL,
 )
@@ -123,21 +133,9 @@ def _missing_columns(header: list[str]) -> list[str]:
     None missing is what makes a file a Trading 212 export, for a plain INPUT
     and for a file in the `--trading212-dir` directory alike.
     """
-    # Cash/card exports have Notes and ID, but omit security columns entirely.
-    # Do not treat a partly present security header as a cash export.
-    cash_only = (
-        Trading212Column.NOTES in header
-        and Trading212Column.TRANSACTION_ID in header
-        and not any(
-            column in header
-            for column in (
-                *REQUIRED_SECURITY_COLUMNS,
-                Trading212Column.ISIN,
-                Trading212Column.NO_OF_SHARES,
-                Trading212Column.PRICE_PER_SHARE,
-            )
-        )
-    )
+    # Cash/card exports omit the security columns entirely. Do not treat a
+    # partly present security header as a cash export.
+    cash_only = not any(column in header for column in SECURITY_COLUMNS)
     required = CASH_EXPORT_COLUMNS if cash_only else REQUIRED_SECURITY_COLUMNS
     missing = [
         column.value
@@ -466,12 +464,20 @@ class Trading212Transaction(BrokerTransaction):
             Trading212Column.TICKER not in row
             and action is not ActionType.TRANSFER
             and self.raw_action
-            not in {CONVERSION_ACTION, "Interest on cash", "Spending cashback"}
+            not in {
+                CONVERSION_ACTION,
+                "Interest on cash",
+                "Lending interest",
+                "Result adjustment",
+                "Spending cashback",
+            }
         ):
             raise ParsingError(
                 file,
-                f"{self.raw_action} is not a cash-only transaction. "
-                "Use a Trading 212 export that includes the security columns.",
+                f"{self.raw_action} concerns a security, but this export has none "
+                f"of the columns that describe one: {', '.join(SECURITY_COLUMNS)}. "
+                "Export the history again from Trading 212 with every data "
+                "category selected.",
             )
         self.converted = self._converted(row)
 
