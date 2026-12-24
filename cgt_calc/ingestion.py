@@ -2327,11 +2327,9 @@ class TransactionIngester:
             # The warnings say this tax is left out of the report, so a total
             # that counts it names it, or the two would contradict each other.
             if tax_str and left_out > 0:
-                tax_str += f", {left_out} of it left out of the report"
+                tax_str += f"; {left_out} withheld is left out of the report"
             elif tax_str and left_out < 0:
-                tax_str += (
-                    f", net of {-left_out} refunded that is left out of the report"
-                )
+                tax_str += f"; {-left_out} refunded is left out of the report"
             dividend_lines.append(
                 f"{bul}{symbol}: {round_decimal(amount, 2)}{tax_str} ({currency})"
             )

@@ -379,8 +379,8 @@ def test_tax_left_out_is_still_summarised(
 
     10 and 30 are taken on the days of the two payments; the two 5s fall
     between them, so either payment could claim them and both are left out
-    of the report. The broker took 10 + 5 + 5 + 30 = 50 in all, 5 + 5 = 10
-    of it left out. The total used to say only "excluding 50.00", as though
+    of the report. The broker took 10 + 5 + 5 + 30 = 50 in all, and
+    5 + 5 = 10 of it is left out. The total used to say only "excluding 50.00", as though
     the report counted all of it, while both warnings said it did not.
     """
     first = dt.date(2024, 6, 3)
@@ -396,8 +396,8 @@ def test_tax_left_out_is_still_summarised(
 
     assert _summary_dividend_lines(transactions, capsys) == [
         (
-            "  FOO: 300.00, excluding 50.00 taxed at source, 10.00 of it left out "
-            "of the report (USD)"
+            "  FOO: 300.00, excluding 50.00 taxed at source; 10.00 withheld is "
+            "left out of the report (USD)"
         )
     ]
     assert _reported(transactions) == [
@@ -427,8 +427,8 @@ def test_refund_left_out_is_named_in_the_summary(
 
     assert _summary_dividend_lines(transactions, capsys) == [
         (
-            "  FOO: 300.00, excluding 45.00 taxed at source, net of 15.00 refunded "
-            "that is left out of the report (USD)"
+            "  FOO: 300.00, excluding 45.00 taxed at source; 15.00 refunded is "
+            "left out of the report (USD)"
         )
     ]
 
@@ -540,8 +540,8 @@ def test_summary_reports_withholding_with_no_dividend(
 
     assert _summary_dividend_lines(transactions, capsys) == [
         (
-            "  FOO: 0.00, excluding 15.00 taxed at source, 15.00 of it left out of "
-            "the report (USD)"
+            "  FOO: 0.00, excluding 15.00 taxed at source; 15.00 withheld is "
+            "left out of the report (USD)"
         )
     ]
     assert _reported(transactions) == []
@@ -564,8 +564,8 @@ def test_summary_reports_withholding_beyond_the_limit(
 
     assert _summary_dividend_lines(transactions, capsys) == [
         (
-            "  FOO: 100.00, excluding 15.00 taxed at source, 15.00 of it left out of "
-            "the report (USD)"
+            "  FOO: 100.00, excluding 15.00 taxed at source; 15.00 withheld is "
+            "left out of the report (USD)"
         )
     ]
     assert _reported(transactions) == [(DIVIDEND_DATE, Decimal(100), Decimal(0), False)]
