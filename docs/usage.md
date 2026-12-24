@@ -99,10 +99,13 @@ cgt-calc prints a summary to the terminal and, by default, writes the detailed P
 `out/calculations.pdf`.
 
 Above the summary, the terminal lists each disposal in the period with one line for each rule that
-matched it: same day, bed and breakfast (with the date of the purchase it matched) or Section 104
-(with the pool's cost per unit). Each line shows the units, then proceeds − cost = gain, where the
-cost includes that line's share of the sale fees. A loss shows as a negative gain. Each figure is
-rounded to the penny separately, so a line can be 1p out.
+matched it: same day, bed and breakfast (with the date of the purchase it matched), Section 104
+(with the pool's cost per unit) or Option, for the grant of an option you wrote. Each line shows the
+units, then proceeds - cost = gain, where the cost includes that line's share of the sale fees. A
+loss shows as a negative gain. A loss on a gift to a connected person is marked "(clogged)": it is
+left out of **Loss** in the summary, as the **Gifts at market value** section further down explains.
+Each figure is rounded to the penny separately, so a line can be 1p out. Exempt disposals are not
+listed.
 
 The PDF opens with the **Overall** summaries, then has a **Capital Gains Events** section and an
 **Interest and Dividends Events** section when there is income to show. In the events, a table under

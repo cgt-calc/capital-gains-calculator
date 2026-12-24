@@ -19,7 +19,7 @@ from .dates import get_tax_year_end, get_tax_year_start
 from .exceptions import RAW_HEADER_LINE
 from .logging import bullet, style_text
 from .model import RuleType
-from .report_view import EventKind, build_report_view
+from .report_view import EventKind, Outcome, build_report_view
 from .util import exact_str, round_decimal, strip_zeros
 
 if TYPE_CHECKING:
@@ -112,11 +112,14 @@ def _render_disposals(report: CapitalGainsReport) -> str:
     )
     for date, event in disposals:
         assert event.gain is not None
-        outcome = "loss" if event.gain < 0 else "gain"
+        outcome = f"{'loss' if event.gain < 0 else 'gain'} {_pounds(abs(event.gain))}"
+        if event.outcome is Outcome.CLOGGED_LOSS:
+            # Kept out of Loss in the summary, as the Gifts section explains.
+            outcome += " (clogged)"
         out += (
             f"  {event.number}. {date} {event.symbol}: "
             f"{_DISPOSAL_VERBS[event.kind]} {strip_zeros(event.quantity)}, "
-            f"{outcome} {_pounds(abs(event.gain))}\n"
+            f"{outcome}\n"
         )
         for rule, units, proceeds, cost, gain in rows[event.number]:
             out += (
