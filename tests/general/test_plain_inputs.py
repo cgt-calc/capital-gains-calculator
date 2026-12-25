@@ -1028,6 +1028,19 @@ def test_a_folder_entry_that_is_not_a_file_stops_the_run(
             "tests/raw/data/test_data.csv. Give each file once.",
             id="same file with an option and as input",
         ),
+        pytest.param(
+            [
+                "--schwab-award-file",
+                SCHWAB / "schwab_transactions.csv",
+                "--schwab-file",
+                SCHWAB / "schwab_transactions.csv",
+                SCHWAB / "schwab_transactions.csv",
+            ],
+            "tests/schwab/data/schwab_transactions.csv is given twice, by "
+            "--schwab-file and by tests/schwab/data/schwab_transactions.csv. "
+            "Give each file once.",
+            id="same file with both Schwab options and as input",
+        ),
     ],
 )
 def test_inputs_that_conflict_stop_the_run(

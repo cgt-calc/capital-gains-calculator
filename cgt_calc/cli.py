@@ -154,9 +154,9 @@ def calculate_cgt(args: argparse.Namespace) -> None:
         _save_transaction_dump(args, loaded.transactions)
 
     prepared = core.prepare(request, loaded)
-    # Printed before the second pass, so that a run that pass stops still
-    # shows it. Both strings are newline-terminated already; avoid a trailing
-    # blank line so piped output stays stable under newline normalisation.
+    # Print the summary now so it remains visible if the second pass fails.
+    # Both strings are newline-terminated already; avoid a trailing blank line
+    # so piped output stays stable under newline normalisation.
     print(render_first_pass(prepared.totals, prepared.portfolio), end="")
     report = core.calculate(prepared)
     print(render_text(report, args.income), end="")

@@ -120,7 +120,7 @@ The calculation has two passes:
     the two passes in order.
 - `cgt_calc/request.py` defines `CalculationRequest`: the files, tax year and choices of one
     calculation, with the checks they must pass. `cgt_calc/core.py` runs a request without a command
-    line: `load()` reads the files, `prepare()` runs the first pass and `calculate()` the second.
+    line: `load()` reads the exports, `prepare()` runs the first pass and `calculate()` the second.
 - `cgt_calc/cli.py` handles command-line input and output, and is where `main`, `init` and
     `calculate_cgt` are imported from. It turns the parsed arguments into a `CalculationRequest`.
     Nothing that `core.py` imports may use `argparse` or a command-line module; a test checks this.

@@ -5,10 +5,11 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 import datetime as dt
+import stat
 from typing import TYPE_CHECKING
 
 from .const import EARLIEST_TAX_YEAR, STDIN_PATH
-from .dates import get_tax_year_end, get_tax_year_for_date, get_tax_year_start
+from .dates import get_tax_year_for_date
 from .exceptions import CgtError, without_file
 
 if TYPE_CHECKING:
@@ -87,10 +88,11 @@ class CalculationRequest:
         if {get_tax_year_for_date(start), get_tax_year_for_date(end)} != {
             self.tax_year
         }:
+            # The year is not made into a date: any number can be given here,
+            # such as 202324, and a date holds none after 9999.
             raise CgtError(
-                f"period: {start} to {end} is not within the tax year of tax_year, "
-                f"{get_tax_year_start(self.tax_year)} to "
-                f"{get_tax_year_end(self.tax_year)}"
+                f"period: {start} to {end} is not within tax_year {self.tax_year}, "
+                f"6 April {self.tax_year} to 5 April {self.tax_year + 1}"
             )
 
 
@@ -123,11 +125,17 @@ def check_cache_path(path: Path, shown: str) -> None:
 
     A path that does not exist yet is where the cache will be saved.
     """
-    if not path.exists():
+    try:
+        mode = path.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
         return
-    if path.is_dir():
+    except (OSError, ValueError) as err:
+        # Path.exists() would call a cache in a folder that cannot be searched
+        # missing, and the run would go on without it.
+        raise CgtError(f"unable to read file path: '{shown}': {err}") from err
+    if stat.S_ISDIR(mode):
         raise CgtError(f"expected file path, got directory: '{shown}'")
-    if not path.is_file():
+    if not stat.S_ISREG(mode):
         # Every cache is read back through Path.is_file(), so a pipe,
         # socket or device would be written to and then never read again.
         raise CgtError(f"expected regular file path, got: '{shown}'")

@@ -55,15 +55,14 @@ def _imported(module: str, source: Path) -> set[str]:
     """
     package = module if source.name == "__init__.py" else module.rpartition(".")[0]
     tree = ast.parse(source.read_text(encoding="utf-8"))
-    # This block runs only when the module is started as a program.
-    tree.body = [
-        node
-        for node in tree.body
-        if not (
-            isinstance(node, ast.If)
-            and ast.unparse(node.test) == "__name__ == '__main__'"
-        )
-    ]
+    for statement in tree.body:
+        if (
+            isinstance(statement, ast.If)
+            and ast.unparse(statement.test) == "__name__ == '__main__'"
+        ):
+            # Runs only when the module is started as a program. An `else`
+            # runs when it is imported, so that stays.
+            statement.body.clear()
     names = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -225,16 +224,23 @@ def _days(start: str, end: str | None) -> DatePeriod:
         pytest.param(
             2023,
             _days("2023-04-05", "2023-05-01"),
-            "period: 2023-04-05 to 2023-05-01 is not within the tax year of "
-            "tax_year, 2023-04-06 to 2024-04-05",
+            "period: 2023-04-05 to 2023-05-01 is not within tax_year 2023, "
+            "6 April 2023 to 5 April 2024",
             id="a period that starts a day early",
         ),
         pytest.param(
             2023,
             _days("2024-04-01", "2024-04-06"),
-            "period: 2024-04-01 to 2024-04-06 is not within the tax year of "
-            "tax_year, 2023-04-06 to 2024-04-05",
+            "period: 2024-04-01 to 2024-04-06 is not within tax_year 2023, "
+            "6 April 2023 to 5 April 2024",
             id="a period that ends a day late",
+        ),
+        pytest.param(
+            202324,
+            _days("2023-05-01", "2023-06-01"),
+            "period: 2023-05-01 to 2023-06-01 is not within tax_year 202324, "
+            "6 April 202324 to 5 April 202325",
+            id="a year too large for a date",
         ),
     ],
 )
@@ -478,6 +484,66 @@ def test_a_folder_at_a_default_cache_path_stops_the_run_before_the_dump(
         f"'{Path('out/spin_offs.csv')}'. " + WITHOUT_CACHE.format("--spin-offs-file")
     ) in capsys.readouterr().err
     assert not Path("dump.csv").exists()
+
+
+def test_a_default_cache_in_a_locked_folder_stops_the_run_before_the_dump(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The file is there, so going on without it would leave out what it holds.
+
+    From Python 3.14, `Path.exists` answers False for a file in such a folder.
+    """
+    monkeypatch.chdir(tmp_path)
+    cache = Path("out/spin_offs.csv")
+    cache.parent.mkdir()
+    cache.write_text("dst,src\nSPUN,ACME\n", encoding="utf-8")
+    _raw(Path(), PAID_IN, "2023-05-02,BUY,ACME,100,10,5,GBP")
+    cache.parent.chmod(0)
+    try:
+        if os.access(cache.parent, os.X_OK):
+            pytest.skip("this user may search the folder all the same")
+
+        status = _run_cli(
+            monkeypatch,
+            *("--year", "2023", "--raw-file", "raw.csv", "--no-report"),
+            # The other two defaults are in the same folder.
+            *("--exchange-rates-file=", "--isin-translation-file="),
+            *("--dump-transactions", "dump.csv"),
+        )
+    finally:
+        cache.parent.chmod(0o755)
+
+    assert status == 1
+    assert (
+        f"ERROR: spin_offs_file: unable to read file path: '{cache}': [Errno 13] "
+        f"Permission denied: '{cache}'. " + WITHOUT_CACHE.format("--spin-offs-file")
+    ) in capsys.readouterr().err
+    assert not Path("dump.csv").exists()
+
+
+def test_a_default_cache_path_below_a_file_does_not_stop_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No cache can be there, so the run leaves nothing out by going on."""
+    monkeypatch.chdir(tmp_path)
+    Path("out").touch()
+    _raw(Path(), PAID_IN)
+
+    status = _run_cli(
+        monkeypatch, "--year", "2023", "--raw-file", "raw.csv", "--no-report"
+    )
+
+    assert status == 0
+
+
+def test_a_cache_path_no_file_can_have_is_refused() -> None:
+    """Python raises a ValueError for it, which a caller would not expect."""
+    request = CalculationRequest(tax_year=2023, spin_offs_file=Path("spin\0offs"))
+
+    with pytest.raises(CgtError, match="spin_offs_file: unable to read file path: "):
+        core.load(request)
 
 
 @pytest.mark.parametrize(

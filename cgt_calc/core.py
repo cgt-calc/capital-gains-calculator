@@ -1,9 +1,9 @@
 """The calculation as any program runs it, with no command line around it.
 
-`load` reads the input files, `prepare` runs the first pass over the
-transactions and `calculate` the second, which gives the report. Give `load`
-and `prepare` the same request, and do not run two loads at once in one
-process: the Schwab parser keeps the award prices it read on its class.
+`load` reads the exports, `prepare` runs the first pass over the transactions
+and `calculate` the second, which gives the report. Give `load` and `prepare`
+the same request, and do not run two loads at once in one process: the Schwab
+parser keeps the award prices it read on its class.
 
 Nothing here prints a result: progress and warnings go to the log. The one
 question is the original ticker of a spin-off with no known source, asked only
@@ -59,7 +59,7 @@ class PreparedCalculation:
 
 
 def load(request: CalculationRequest) -> LoadedInputs:
-    """Check every path of the request, then read its input files."""
+    """Check every path of the request, then read its exports."""
     check_paths(request, BrokerRegistry.input_options())
     isin_converter = IsinConverter(request.isin_translation_file)
     return LoadedInputs(
@@ -70,7 +70,8 @@ def load(request: CalculationRequest) -> LoadedInputs:
 def prepare(request: CalculationRequest, loaded: LoadedInputs) -> PreparedCalculation:
     """Run the first pass on what `load` returned for this same request.
 
-    Only `load` checks the request's paths and reads its input files.
+    Only `load` checks the request's paths. The prices, exchange rates and
+    spin-offs are read here, so their files must still be in place.
 
     The pass converts broker transactions to HMRC transactions, collapsing all
     transactions with the same type within the same day. It also converts
