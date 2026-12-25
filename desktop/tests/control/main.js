@@ -8,7 +8,7 @@ const child = "const fs = require('fs'); fs.writeFileSync(process.env.PLANTED_FI
 spawnSync(process.execPath, ["-e", child], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
 
 // Node sends requests, which Chromium's own network log would not show. One port answers and the
-// other refuses, as a system could record only the connections that came about.
+// other does not, as a system could record only the connections that came about.
 for (const port of process.env.PLANTED_PORTS.split(",")) {
   get(`http://127.0.0.1:${port}/planted`, (reply) => reply.resume()).on("error", () => {});
 }

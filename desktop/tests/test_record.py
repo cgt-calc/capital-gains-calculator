@@ -10,7 +10,6 @@ import json
 import os
 from pathlib import Path
 import signal
-import subprocess
 import sys
 import tempfile
 import time
@@ -249,7 +248,7 @@ class RunTest(unittest.TestCase):
             began = time.monotonic()
             with (
                 mock.patch.object(record, "SECONDS_FOR_A_START", 0.5),
-                self.assertRaises(subprocess.TimeoutExpired),  # noqa: PT027 - no pytest here
+                self.assertRaises(TimeoutError),  # noqa: PT027 - no pytest here
             ):
                 record.Recorder(Path(folder)).run(app, {})
         assert time.monotonic() - began < hang
@@ -353,7 +352,7 @@ class EventTracingTest(unittest.TestCase):
         def wrote(file: str, key: str) -> str:
             return traced("Kernel-File", 16, 7, FileObject=file, FileKey=key)
 
-        assert self.read(
+        found = self.read(
             opened("0xA0", rf"{self.DISK}\apps\file"),
             done("0x0"),
             wrote("0xA0", "0x10"),
@@ -371,7 +370,10 @@ class EventTracingTest(unittest.TestCase):
             opened("0xD0", rf"{self.DISK}\apps\link"),
             done("0x104"),
             wrote("0xD0", "0x60"),
-        ) == [
+            # What else was seen of a file is told, but does not name the write.
+            wrote("0xF0", "0x10"),
+        )
+        assert [(kind, pid, what.partition(", ")[0]) for kind, pid, what in found] == [
             ("write", 7, r"C:\apps\file"),
             ("write", 7, f"{record.UNSEEN}: 0x20"),
             ("write", 7, self.PIPE),
@@ -379,7 +381,11 @@ class EventTracingTest(unittest.TestCase):
             ("write", 7, f"{record.UNSEEN}: 0x41"),
             ("write", 7, f"{record.UNSEEN}: 0x50"),
             ("write", 7, f"{record.UNSEEN}: 0x60"),
+            ("write", 7, f"{record.UNSEEN}: 0x10"),
         ]
+        _, _, last = found[-1]
+        assert "first {'FileObject': '0xF0', 'FileKey': '0x10'}" in last
+        assert f"event 14 of process 7 on {r'C:\apps\file'!r}" in last
 
     def test_a_refused_connection_has_its_program_and_address(self) -> None:
         """Another process may ask for a program, so the socket's maker counts.

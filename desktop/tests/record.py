@@ -14,6 +14,7 @@ only paths and addresses of the app's own processes are printed.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import ctypes
 from dataclasses import dataclass, field
@@ -167,25 +168,31 @@ class Recorder:
 
     def run(self, program: Path, planted: dict[str, str]) -> tuple[int, str]:
         """Run the app's measuring pass, and return its process and what it said."""
-        with subprocess.Popen(
-            [program, "--run-checks"],
-            stdout=subprocess.PIPE,
-            # Not this program's own: that was opened before the recording, so Windows could
-            # not tell what the app's messages are written to.
-            stderr=subprocess.PIPE,
-            env={**os.environ, **planted},
-            encoding="utf-8",
-        ) as process:
-            try:
-                said, messages = process.communicate(timeout=SECONDS_FOR_A_START)
-            except subprocess.TimeoutExpired:
-                # Leaving this block waits for the app, however long it takes.
-                process.kill()
-                raise
-        print(messages, file=sys.stderr)
+        pid, said, messages = asyncio.run(self._run(program, planted))
+        print(messages.decode(errors="replace"), file=sys.stderr)
         # The helpers may outlive the first process by a moment.
         time.sleep(3)
-        return process.pid, said
+        return pid, said.decode()
+
+    async def _run(
+        self, program: Path, planted: dict[str, str]
+    ) -> tuple[int, bytes, bytes]:
+        process = await asyncio.create_subprocess_exec(
+            program,
+            "--run-checks",
+            # Windows can tell what the app writes to only if that was opened during the
+            # recording, which this program's own output was not, and by its name. The pipes
+            # of `asyncio` have names there, and those of `subprocess` do not.
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env={**os.environ, **planted},
+        )
+        try:
+            said = await asyncio.wait_for(process.communicate(), SECONDS_FOR_A_START)
+        except TimeoutError:
+            process.kill()
+            raise
+        return process.pid, *said
 
     def stop(self) -> list[list[Event]]:
         """Stop, and return what happened during each run, or more than that."""
@@ -349,12 +356,15 @@ class Eslogger(Recorder):
         marker = f"marker-{time.monotonic_ns()}"
         files = network = False
         ready = time.monotonic() + SECONDS_TO_BE_READY
-        with socket.socket() as refusing:
-            refusing.bind(("127.0.0.1", 0))
-            address = refusing.getsockname()
+        with socket.socket() as silent:
+            silent.bind(("127.0.0.1", 0))
+            address = silent.getsockname()
             while time.monotonic() < ready:
                 subprocess.run(["/bin/test", "-e", marker], check=False)
                 with socket.socket() as asking:
+                    # macOS never answers for a port that nobody listens on but somebody
+                    # holds. Waiting for it would take 75 seconds.
+                    asking.settimeout(0)
                     asking.connect_ex(address)
                 time.sleep(0.2)
                 with (self.raw / "eslogger").open("rb") as output:
@@ -514,6 +524,10 @@ class EventTracing(Recorder):
 
     def start(self) -> None:
         """Start the session. `logman` returns once it is running."""
+        # Windows keeps the installer's last writes in memory for a while, and could make
+        # them in the name of the app when that loads the files.
+        flush = f"Write-VolumeCache {Path.home().drive[0]}"
+        subprocess.run(["powershell", "-NoProfile", "-Command", flush], check=False)
         where = ["-ow", "-o", self.raw / "all.etl", "-bs", "1024", "-nb", "64", "512"]
         for number, (subject, what) in enumerate(self.SUBJECTS):
             action = "update" if number else "create"
@@ -539,6 +553,8 @@ class EventTracing(Recorder):
         self.opening: dict[str, str] = {}
         self.pipes: dict[int, str] = {}
         self.owners: dict[str, int] = {}
+        self.about: dict[int, set[str]] = {}
+        self.unseen: dict[int, dict[str, str]] = {}
         events = [event for one in self._found(text) if (event := self._event(*one))]
         # One recording covers both runs.
         return [[self._explained(event) for event in events]] * 2
@@ -608,6 +624,8 @@ class EventTracing(Recorder):
         file, key = values.get("FileObject", ""), int(values.get("FileKey", "0"), 0)
         if self.opened.get(file, "").startswith(self.PIPE):
             self.pipes[key] = self.opened[file]
+        seen = f"event {number} of process {pid} on {self.opened.get(file)!r}"
+        self.about.setdefault(key, set()).add(seen)
         if number == self.DONE:
             # An open that failed or was sent elsewhere leaves nothing to close, and the
             # system gives its number to the next file too.
@@ -625,13 +643,16 @@ class EventTracing(Recorder):
             self.opened.pop(file, None)
             return None
         elif number == self.WRITTEN:
-            path = self.opened.get(file) or f"{UNSEEN}: {key:#x}"
+            path = self.opened.get(file, "")
+            if not path:
+                path = f"{UNSEEN}: {key:#x}"
+                self.unseen.setdefault(key, values)
         elif number not in {self.RENAMED, self.LINKED, self.MADE}:
             return None
         return Event("write", pid, path)
 
     def _explained(self, event: Event) -> Event:
-        """Name the pipe whose other end was opened.
+        """Name the pipe whose other end was opened, or tell all that is known.
 
         A program that makes a pipe does not open its own end. The system marks that end by
         adding one to the key of the other end, and no file has an odd key.
@@ -639,7 +660,12 @@ class EventTracing(Recorder):
         if not event.what.startswith(UNSEEN):
             return event
         key = int(event.what.rpartition(" ")[2], 16)
-        return event._replace(what=self.pipes.get(key - 1, event.what))
+        if key - 1 in self.pipes:
+            return event._replace(what=self.pipes[key - 1])
+        # Names only help to find the cause. The key may have been another file's before, so
+        # the write stays unknown.
+        known = [f"first {self.unseen[key]}", *sorted(self.about[key])]
+        return event._replace(what=", ".join([event.what, *known]))
 
     def _path(self, path: str) -> str:
         for device, letter in self.drives.items():
