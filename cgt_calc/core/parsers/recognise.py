@@ -22,7 +22,7 @@ from colorama import Fore
 
 from cgt_calc.core.const import STDIN_PATH
 from cgt_calc.core.currency_converter import EXCHANGE_RATES_COLUMNS, is_comment
-from cgt_calc.core.exceptions import CgtError, ParsingError, not_text_in
+from cgt_calc.core.exceptions import CgtError, ParsingError, RejectedInput, not_text_in
 from cgt_calc.core.isin_converter import ISIN_TRANSLATION_COLUMNS
 from cgt_calc.core.logging import style_text
 from cgt_calc.core.share_prices import SHARE_PRICES_COLUMNS
@@ -165,6 +165,9 @@ class _Recogniser:
         self.input_files = request.input_files
         self.brokers = brokers
         self.problems: list[str] = []
+        # The problems with what a file holds. The others are about how an input
+        # was given, such as the same file twice.
+        self.rejected: list[RejectedInput] = []
         self.unrecognised = False
         self.several = False
         self.lines: list[str] = []
@@ -202,6 +205,11 @@ class _Recogniser:
                 self.seen[identity] = shown(argument)
             self._recognise(file, argument)
 
+    def _reject(self, file: Path, reason: str) -> None:
+        """Record a file that cannot be read as an export."""
+        self.problems.append(reason)
+        self.rejected.append(RejectedInput(file, reason))
+
     def _read(self, file: Path) -> tuple[str, Sequence[type[BaseParser]]] | None:
         """Read the file as its readers would, and say which of them can read it."""
         if file == STDIN_PATH:
@@ -209,9 +217,10 @@ class _Recogniser:
             return read_input(file, ENCODING), self.brokers
         data = file.read_bytes()
         if data.startswith(WORKBOOK_SIGNATURES):
-            self.problems.append(
+            self._reject(
+                file,
                 f"{shown(file)} is a spreadsheet workbook. Save the worksheet "
-                "as a CSV file and pass that."
+                "as a CSV file and pass that.",
             )
             return None
         if data.startswith(PDF_SIGNATURE):
@@ -238,15 +247,16 @@ class _Recogniser:
         try:
             read = self._read(file)
         except ParsingError as err:
-            self.problems.append(str(err))
+            self._reject(file, str(err))
             return
         if read is None:
             return
         text, readers = read
         if not text.strip():
-            self.problems.append(
+            self._reject(
+                file,
                 f"{shown(file)} is empty, so cgt-calc cannot tell which broker "
-                "it is from."
+                "it is from.",
             )
             return
         # A CSV the csv module cannot read, such as one with a quote left
@@ -264,8 +274,9 @@ class _Recogniser:
         names = [kind for _, kind in matches] + [name for name, _ in others]
         if len(names) > 1:
             self.several = True
-            self.problems.append(
-                f"{shown(file)} matches more than one format: {', '.join(names)}."
+            self._reject(
+                file,
+                f"{shown(file)} matches more than one format: {', '.join(names)}.",
             )
         elif others:
             name, option = others[0]
@@ -278,17 +289,15 @@ class _Recogniser:
             if file != argument:
                 # Given with its option too, it would then be given twice.
                 use = f"move it out of {shown(argument)} and {use}"
-            self.problems.append(
-                f"{shown(file)} is {name}, not a broker export: {use}."
-            )
+            self._reject(file, f"{shown(file)} is {name}, not a broker export: {use}.")
         elif matches:
             self._take(file, text, *matches[0])
         elif readers is not self.brokers:
             # Not UTF-8, and not the export that need not be.
-            self.problems.append(str(not_text_in(ENCODING, file)))
+            self._reject(file, str(not_text_in(ENCODING, file)))
         else:
             self.unrecognised = True
-            self.problems.append(f"{shown(file)} is not recognised.")
+            self._reject(file, f"{shown(file)} is not recognised.")
 
     def _take(self, file: Path, text: str, broker: type[BaseParser], kind: str) -> None:
         """Give the recognised file to its broker, unless something rules it out."""
@@ -361,10 +370,11 @@ class _Recogniser:
                     "row of the summary names it"
                 )
             else:
-                self.problems.append(
+                self._reject(
+                    pdf,
                     f"{shown(pdf)} is a PDF. cgt-calc reads a PDF only as a "
                     "Hargreaves Lansdown contract note, in the folder of the "
-                    "Transaction Summary passed with it."
+                    "Transaction Summary passed with it.",
                 )
         for line in filter(None, self.lines):
             LOGGER.info(style_text(line, colour=Fore.CYAN, stream=sys.stderr))
@@ -376,7 +386,8 @@ class _Recogniser:
             ]
             raise CgtError(
                 "cgt-calc cannot use every INPUT:\n"
-                + "\n".join(f"  {detail}" for detail in details)
+                + "\n".join(f"  {detail}" for detail in details),
+                rejected_inputs=self.rejected,
             )
         return dict(self.groups)
 

@@ -19,7 +19,11 @@ from cgt_calc.cli import main
 from cgt_calc.core.calculator import CapitalGainsCalculator
 from cgt_calc.core.currency_converter import CurrencyConverter
 from cgt_calc.core.current_price_fetcher import CurrentPriceFetcher
-from cgt_calc.core.exceptions import CurrentPriceRequestError, MarketDataMissingError
+from cgt_calc.core.exceptions import (
+    ClosingPriceRequestError,
+    CurrentPriceRequestError,
+    MarketDataMissingError,
+)
 from cgt_calc.core.model import CurrencyCode
 from tests.utils import run_cli, stderr_alerts, summary_figure
 
@@ -477,6 +481,18 @@ def test_a_history_starting_after_the_day_is_refused(
 
     with pytest.raises(MarketDataMissingError, match=r"FOO.*2024-01-01"):
         _fetcher().get_closing_price("FOO", dt.date(2024, 1, 1))
+
+
+def test_a_failed_request_for_a_closing_price_says_which_was_asked_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The error keeps the ticker and the day, for a program to read."""
+    monkeypatch.setattr("yfinance.Ticker", lambda symbol: FailingTicker(OFFLINE))
+
+    with pytest.raises(ClosingPriceRequestError) as excinfo:
+        _fetcher().get_closing_price("FOO", dt.date(2024, 1, 2))
+
+    assert (excinfo.value.symbol, excinfo.value.date) == ("FOO", dt.date(2024, 1, 2))
 
 
 def test_a_run_that_fetches_no_price_loads_neither_yfinance_nor_pandas() -> None:

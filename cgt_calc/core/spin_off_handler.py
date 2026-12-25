@@ -113,8 +113,14 @@ class SpinOffHandler:
         if symbol in self.cache:
             return self.cache[symbol]
 
+        # Renaming a sold-out holding leaves an entry with no shares.
+        held = sorted(
+            name for name, position in portfolio.items() if position.quantity > 0
+        )
         if not sys.stdin.isatty():
-            raise InteractiveInputRequiredError(symbol, date, self.spin_offs_file)
+            raise InteractiveInputRequiredError(
+                symbol, date, self.spin_offs_file, held=held
+            )
 
         while True:
             # This would ideally be fetched from some stock DB but yfinance does not
@@ -126,7 +132,7 @@ class SpinOffHandler:
                 )
             except EOFError as err:
                 raise InteractiveInputRequiredError(
-                    symbol, date, self.spin_offs_file, input_ended=True
+                    symbol, date, self.spin_offs_file, held=held, input_ended=True
                 ) from err
             if ticker in portfolio:
                 break

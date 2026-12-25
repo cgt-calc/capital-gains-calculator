@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal
 import logging
 import os
 from pathlib import Path
@@ -238,6 +239,32 @@ def test_input_ending_at_the_prompt_says_so(
         f"2021-05-10. Add a 'NEW,<source>' row to {spin_offs_file} "
         "(header 'dst,src') and rerun."
     )
+
+
+@pytest.mark.parametrize("terminal", [False, True], ids=["no terminal", "input ended"])
+def test_both_refusals_give_every_holding_with_shares(
+    monkeypatch: pytest.MonkeyPatch, *, terminal: bool
+) -> None:
+    """The holdings are in order, and not cut to the ten the prompt shows.
+
+    KKK is the eleventh. SOLD is left out: a holding sold out and then renamed
+    stays in the portfolio with no shares.
+    """
+
+    def read_eof(prompt: str) -> str:
+        raise EOFError
+
+    held = tuple(letter * 3 for letter in "ABCDEFGHIJK")
+    portfolio = {name: Position(Decimal(1)) for name in reversed(held)}
+    portfolio["SOLD"] = Position(Decimal(0))
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: terminal)
+    monkeypatch.setattr("builtins.input", read_eof)
+
+    with pytest.raises(InteractiveInputRequiredError) as excinfo:
+        SpinOffHandler(None).get_spin_off_source("NEW", SPIN_OFF_DATE, portfolio)
+
+    assert (excinfo.value.symbol, excinfo.value.date) == ("NEW", SPIN_OFF_DATE)
+    assert excinfo.value.held == held
 
 
 def test_interactive_prompt_uses_clear_spin_off_wording(

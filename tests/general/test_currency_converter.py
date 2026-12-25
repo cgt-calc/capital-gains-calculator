@@ -530,6 +530,14 @@ def test_a_failed_download_says_what_went_wrong_and_what_to_do(
         "being units of EUR per £1. "
         "See https://cgt-calc.uk/extra-data-and-options/#exchange-rates"
     )
+    # The day that needed the rate, not the month asked for.
+    error = excinfo.value
+    assert (error.service, error.currency, error.date, error.isin) == (
+        "HMRC",
+        "EUR",
+        JANUARY_2021,
+        None,
+    )
     # A failure is not remembered, as rates or as an error: the next lookup
     # asks again.
     with pytest.raises(ExternalApiError):

@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import csv
 import io
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from .util import display_str, strip_zeros
 
@@ -15,21 +15,48 @@ if TYPE_CHECKING:
     from decimal import Decimal
     from pathlib import Path
 
-    from .model import BrokerTransaction
+    from .model import BrokerTransaction, CurrencyCode, Isin
+
+
+class RejectedInput(NamedTuple):
+    """A plain INPUT that cannot be read as an export, and the reason printed."""
+
+    path: Path
+    reason: str
+
+
+class Shortfall(NamedTuple):
+    """What a disposal was refused for: the units available and those wanted.
+
+    `wanted` is None where nothing is held, which is found before the row's
+    quantity is checked. `available` counts the day's purchases too on a day
+    that renames the holding, so it is not always what was held.
+    """
+
+    available: Decimal
+    wanted: Decimal | None
 
 
 class CgtError(Exception):
     """Base class for exceptions."""
 
-    def __init__(self, *args: object, needs_update: bool = False) -> None:
+    def __init__(
+        self,
+        *args: object,
+        needs_update: bool = False,
+        rejected_inputs: Sequence[RejectedInput] = (),
+    ) -> None:
         """Initialise; `needs_update` marks a failure that may need a cgt-calc update.
 
         The CLI follows such a failure with the advice on upgrading and
         reporting it. It suits an unchanged broker export cgt-calc does not
         recognise, or a failed check of cgt-calc's own workings.
+        `rejected_inputs` names the files that cannot be read as exports, in
+        the order the message lists them.
         """
         super().__init__(*args)
         self.needs_update = needs_update
+        self.rejected_inputs = tuple(rejected_inputs)
 
 
 class ParsingError(CgtError):
@@ -129,15 +156,23 @@ class UnsupportedBrokerCurrencyError(ParsingError):
 class InvalidTransactionError(CgtError):
     """Invalid transaction error."""
 
-    def __init__(self, transaction: BrokerTransaction, message: str):
+    def __init__(
+        self,
+        transaction: BrokerTransaction,
+        message: str,
+        *,
+        shortfall: Shortfall | None = None,
+    ):
         """Initialise with a message that is a complete sentence.
 
         The transaction is printed on the lines beneath it. A fixed connecting
         phrase used to be appended instead, so every message had to end
         mid-sentence, and a message of several sentences had the phrase
-        joined onto its last instruction.
+        joined onto its last instruction. `shortfall` is set only where a
+        disposal needs more units than there are.
         """
         self.transaction = transaction
+        self.shortfall = shortfall
         self.message = f"{message}\n{transaction}"
         super().__init__(self.message)
 
@@ -513,8 +548,26 @@ class IsinTranslationError(CgtError):
 class ExternalApiError(CgtError):
     """Raised when an external API request fails or returns invalid data."""
 
-    def __init__(self, url: str, message: str, advice: str = ""):
-        """Initialise; `advice`, what the user can do next, goes on its own line."""
+    def __init__(
+        self,
+        url: str,
+        message: str,
+        advice: str = "",
+        *,
+        service: str | None = None,
+        currency: CurrencyCode | None = None,
+        date: dt.date | None = None,
+        isin: Isin | None = None,
+    ):
+        """Initialise; `advice`, what the user can do next, goes on its own line.
+
+        `service` names who was asked, and the rest is what for: an exchange
+        rate has a currency and a date, a ticker an ISIN.
+        """
+        self.service = service
+        self.currency = currency
+        self.date = date
+        self.isin = isin
         text = f"{message} (source: {url})"
         super().__init__(f"{text}\n{advice}" if advice else text)
 
@@ -531,9 +584,19 @@ class InteractiveInputRequiredError(CgtError):
         date: dt.date,
         spin_offs_file: Path | None,
         *,
+        held: Sequence[str] = (),
         input_ended: bool = False,
     ):
-        """Initialise; `input_ended` means the prompt was shown and read EOF."""
+        """Initialise; `input_ended` means the prompt was shown and read EOF.
+
+        `held` names every holding with shares at the spin-off's row. That can
+        include `symbol` itself, which is not a possible source. The row is
+        `transaction`, set by the caller that has it.
+        """
+        self.symbol = symbol
+        self.date = date
+        self.held = tuple(held)
+        self.transaction: BrokerTransaction | None = None
         if spin_offs_file is None:
             # An empty --spin-offs-file disables the cache, so there is no file
             # to add the row to: naming one would send the user in a circle.
@@ -579,6 +642,8 @@ class ClosingPriceRequestError(CgtError):
 
     def __init__(self, symbol: str, date: dt.date):
         """Initialise."""
+        self.symbol = symbol
+        self.date = date
         super().__init__(
             f"Could not get the closing price of {symbol} on {date} from Yahoo "
             "Finance: the request failed. Check your connection and try again, or "

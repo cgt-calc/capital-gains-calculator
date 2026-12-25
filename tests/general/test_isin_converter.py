@@ -53,14 +53,20 @@ class OfflineSession:
 def test_live_isin_lookup_announces_itself(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A live OpenFIGI lookup logs a progress line before the request."""
+    """A live OpenFIGI lookup logs a progress line before the request.
+
+    The error of a request that fails says who was asked, and for what.
+    """
     converter = IsinConverter()
     monkeypatch.setattr(converter, "session", OfflineSession())
 
-    with caplog.at_level(logging.INFO), pytest.raises(ExternalApiError):
+    with caplog.at_level(logging.INFO), pytest.raises(ExternalApiError) as excinfo:
         converter.get_symbols(UNKNOWN_ISIN)
 
     assert f"Looking up ISIN {UNKNOWN_ISIN} via OpenFIGI..." in caplog.text
+    error = excinfo.value
+    assert (error.service, error.isin) == ("OpenFIGI", UNKNOWN_ISIN)
+    assert (error.currency, error.date) == (None, None)
 
 
 # Real, valid ISINs that are not in the bundled translation data.
