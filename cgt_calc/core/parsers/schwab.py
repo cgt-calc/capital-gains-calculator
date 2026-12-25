@@ -33,6 +33,7 @@ from cgt_calc.core.parsers.schwab_cusip_bonds import adjust_cusip_bond_price
 from cgt_calc.core.parsers.schwab_equity_award_json import (
     COMPLETE_CSV_COLUMNS,
     COMPLETE_EXPORT_CAVEAT,
+    LAPSE_ACTION,
     SchwabEquityAwardsParser,
     lapse_award_prices,
     lapse_only_rows,
@@ -48,7 +49,9 @@ from cgt_calc.core.util import is_blank_row, parse_decimal
 
 from .base_parsers import (
     BaseSingleFileParser,
+    FileContents,
     InputOption,
+    PlainInput,
     missing_columns,
     next_account_token,
     read_csv_rows,
@@ -58,10 +61,8 @@ from .base_parsers import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
-
-    from .base_parsers import PlainInput
 
 OLD_COLUMNS_NUM: Final = 9
 NEW_COLUMNS_NUM: Final = 8
@@ -894,18 +895,15 @@ def _reject_overlapping_exports(exports: list[_Export]) -> None:
             )
 
 
-def _award_prices_from_lines(
+def _award_rows(
     lines: list[list[str]],
     schwab_award_transactions_file: Path,
-) -> AwardPrices:
-    """Read initial stock prices from the rows of an award-price CSV.
+) -> Iterator[tuple[int, dict[str, str]]]:
+    """Join the two halves of each award-price CSV row, with the upper one's number.
 
-    ``_load_award_file`` calls this only for text ``_is_complete_award_export``
-    classified as the award-price CSV, so the first row holds every
-    ``RequiredAwardColumn``.
+    Called only for text ``_is_complete_award_export`` classified as the
+    award-price CSV, so the first row holds every ``RequiredAwardColumn``.
     """
-    initial_prices: dict[dt.date, dict[str, Decimal]] = defaultdict(dict)
-
     header = lines[0]
 
     # Remove header
@@ -952,7 +950,43 @@ def _award_prices_from_lines(
                 )
             row.append(upper_col + lower_col)
 
-        row_dict = OrderedDict(zip(header, row, strict=True))
+        yield row_index, dict(zip(header, row, strict=True))
+
+
+def _refuse_incomplete_award_rows(lines: list[list[str]], file_path: Path) -> None:
+    """Refuse an award-price CSV with a vest that it cannot price.
+
+    Only a description of the file asks this. A calculation leaves such a row
+    out, and stops only if a vest needs its price.
+    """
+    symbol_column = RequiredAwardColumn.SYMBOL.value
+    price_column = RequiredAwardColumn.FAIR_MARKET_VALUE_PRICE.value
+    for row_index, row in _award_rows(lines, file_path):
+        # The Action column is optional. A cash row, such as a Journal, needs
+        # neither value.
+        vest = row.get("Action") == LAPSE_ACTION
+        if not row[symbol_column].strip() and (vest or row[price_column]):
+            raise ParsingError(
+                file_path,
+                f"This award has no {symbol_column}, so its price cannot be used.",
+                row_index=row_index,
+            )
+        if vest and not row[price_column]:
+            raise ParsingError(
+                file_path,
+                f"This award of {row[symbol_column]} has no {price_column}.",
+                row_index=row_index + 1,
+            )
+
+
+def _award_prices_from_lines(
+    lines: list[list[str]],
+    schwab_award_transactions_file: Path,
+) -> AwardPrices:
+    """Read initial stock prices from the rows of an award-price CSV."""
+    initial_prices: dict[dt.date, dict[str, Decimal]] = defaultdict(dict)
+
+    for row_index, row_dict in _award_rows(lines, schwab_award_transactions_file):
         date_str = row_dict[RequiredAwardColumn.DATE.value]
         try:
             date = dt.datetime.strptime(date_str, "%Y/%m/%d").date()
@@ -1234,6 +1268,42 @@ class SchwabParser(BaseSingleFileParser[BrokerTransaction]):
         for transaction in transactions:
             transaction.market = US_MARKET
         return transactions
+
+    @classmethod
+    @override
+    def read_alone(cls, file_path: Path, kind: str) -> FileContents:
+        """Read one recognised file, with no other file's prices, to describe it."""
+        cls.awards_prices = AwardPrices(award_prices={})
+        try:
+            if kind == AWARD_EXPORT:
+                return cls._read_award_file_alone(file_path)
+            text = read_input(file_path, cls.encoding)
+            rows = cls._read_rows(io.StringIO(text), file_path)
+            # Before the pairing below, which makes two rows one.
+            dates = [row.posted_on for row in rows]
+            return FileContents(
+                kind, dates, _unify_schwab_paired_transactions(rows, file_path)
+            )
+        finally:
+            cls.awards_prices = AwardPrices(award_prices={})
+
+    @classmethod
+    def _read_award_file_alone(cls, file_path: Path) -> FileContents:
+        """Read an award export as if beside the history that it may price."""
+        text = read_input(file_path, cls.encoding)
+        transactions = cls._load_award_file(
+            None, None, [PlainInput(file_path, AWARD_EXPORT, text)], main_given=True
+        )
+        if cls.awards_prices.from_complete_export:
+            dates = [transaction.date for transaction in transactions]
+            return FileContents(AWARD_EXPORT, dates, transactions)
+        content = _award_content(text)
+        # The JSON reader has checked each vest itself.
+        if not content.startswith("{"):
+            _refuse_incomplete_award_rows(
+                list(csv.reader(io.StringIO(content))), file_path
+            )
+        return FileContents(f"{AWARD_EXPORT} that only prices vests", [], [])
 
     @classmethod
     def _load_award_file(

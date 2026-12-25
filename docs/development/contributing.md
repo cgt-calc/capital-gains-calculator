@@ -123,6 +123,8 @@ The calculation has two passes:
     two passes in order.
 - `request.py` defines `CalculationRequest`: the files, tax year and choices of one calculation,
     with the checks they must pass.
+- `file_summary.py` holds `inspect()`, which says what each file is, how many transactions it states
+    and the dates they cover, or why cgt-calc cannot read it, without calculating.
 - `__init__.py` runs a request: `load()` reads the exports, `prepare()` runs the first pass and
     `calculate()` the second.
 

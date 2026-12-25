@@ -144,6 +144,11 @@ class BrokerRegistry:
     ]
 
     @staticmethod
+    def brokers() -> list[type[BaseParser]]:
+        """List every broker's parser."""
+        return BrokerRegistry._BROKERS
+
+    @staticmethod
     def broker_options() -> list[InputOption]:
         """List the options of all brokers."""
         return [
