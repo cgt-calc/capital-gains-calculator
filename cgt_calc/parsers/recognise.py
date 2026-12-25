@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from colorama import Fore
 
-from cgt_calc.args_validators import STDIN_PATH
+from cgt_calc.const import STDIN_PATH
 from cgt_calc.currency_converter import EXCHANGE_RATES_COLUMNS, is_comment
 from cgt_calc.exceptions import CgtError, ParsingError, not_text_in
 from cgt_calc.isin_converter import ISIN_TRANSLATION_COLUMNS
@@ -34,9 +34,10 @@ from .eri.raw import ERIRawParser
 from .hl import HargreavesLansdownParser
 
 if TYPE_CHECKING:
-    import argparse
     from collections.abc import Callable, Sequence
     from pathlib import Path
+
+    from cgt_calc.request import CalculationRequest
 
     from .base_parsers import BaseParser
 
@@ -159,9 +160,9 @@ class _Recogniser:
     """Recognise every plain INPUT, collecting each problem rather than stopping."""
 
     def __init__(
-        self, args: argparse.Namespace, brokers: Sequence[type[BaseParser]]
+        self, request: CalculationRequest, brokers: Sequence[type[BaseParser]]
     ) -> None:
-        self.args = args
+        self.input_files = request.input_files
         self.brokers = brokers
         self.problems: list[str] = []
         self.unrecognised = False
@@ -172,12 +173,16 @@ class _Recogniser:
         # Each file an option or an INPUT reaches, and the argument that did.
         self.seen: dict[tuple[int, int], str] = {}
         given: list[tuple[str, Path | None]] = [
-            pair for broker in brokers for pair in broker.given_options(args)
+            pair
+            for broker in brokers
+            for pair in broker.given_options(request.input_files)
         ]
         given += [
-            (option, getattr(args, option[2:].replace("-", "_"), None))
-            for _, option, _ in OTHER_FILES
-            if option
+            *ERIRawParser.given_options(request.input_files),
+            ("--isin-translation-file", request.isin_translation_file),
+            ("--prices-file", request.prices_file),
+            ("--exchange-rates-file", request.exchange_rates_file),
+            ("--spin-offs-file", request.spin_offs_file),
         ]
         for option, path in given:
             if path and path != STDIN_PATH and path.is_file():
@@ -299,7 +304,7 @@ class _Recogniser:
                 "files: save it to a file and pass that."
             )
             return
-        for option, path in broker.given_options(self.args):
+        for option, path in broker.given_options(self.input_files):
             if broker.option_fills(option, kind):
                 if not broker.takes_several(kind):
                     advice = (
@@ -377,10 +382,10 @@ class _Recogniser:
 
 
 def recognise_inputs(
-    args: argparse.Namespace, brokers: Sequence[type[BaseParser]]
+    request: CalculationRequest, brokers: Sequence[type[BaseParser]]
 ) -> dict[type[BaseParser], list[PlainInput]]:
     """Recognise each plain INPUT, and group the files by the broker that reads them."""
-    recogniser = _Recogniser(args, brokers)
-    for argument in getattr(args, "inputs", None) or []:
+    recogniser = _Recogniser(request, brokers)
+    for argument in request.inputs:
         recogniser.add(argument)
     return recogniser.finish()

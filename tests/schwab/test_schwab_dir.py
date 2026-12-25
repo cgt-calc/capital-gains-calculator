@@ -458,7 +458,7 @@ def test_unmatched_cancel_buy_names_its_own_file_and_row(tmp_path: Path) -> None
     assert "no Buy to match it" in message
 
 
-def test_load_from_args_refuses_file_and_dir_without_argparse(
+def test_load_inputs_refuses_file_and_dir_without_argparse(
     tmp_path: Path,
 ) -> None:
     """The parser refuses both flags itself, not only through main().
@@ -482,7 +482,7 @@ def test_both_flags_are_refused_before_the_award_file_is_read(
 ) -> None:
     """The flag conflict is reported even when the award file is broken too.
 
-    load_from_args used to read --schwab-award-file before checking the
+    The parser used to read --schwab-award-file before checking the
     flags, so a bad award file masked the real problem: fix the argument
     error before doing any I/O on the arguments.
     """

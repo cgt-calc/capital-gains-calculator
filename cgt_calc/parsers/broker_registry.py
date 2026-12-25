@@ -28,13 +28,13 @@ from cgt_calc.ticker_renames import market_rename_evidence, rename_unmarked_rows
 from cgt_calc.util import csv_fields
 
 if TYPE_CHECKING:
-    import argparse
     import datetime as dt
 
     from cgt_calc.isin_converter import IsinConverter
     from cgt_calc.model import BrokerTransaction, Isin
+    from cgt_calc.request import CalculationRequest
 
-    from .base_parsers import BaseParser
+    from .base_parsers import BaseParser, InputOption
 
 LOGGER = logging.getLogger(__name__)
 
@@ -144,23 +144,33 @@ class BrokerRegistry:
     ]
 
     @staticmethod
-    def register_all_arguments(broker_group: argparse._ArgumentGroup) -> None:
-        """Register arguments for all brokers."""
-        for broker_class in BrokerRegistry._BROKERS:
-            broker_class.register_arguments(broker_group)
+    def broker_options() -> list[InputOption]:
+        """List the options of all brokers."""
+        return [
+            option
+            for broker_class in BrokerRegistry._BROKERS
+            for option in broker_class.options()
+        ]
+
+    @staticmethod
+    def input_options() -> list[InputOption]:
+        """List every option `CalculationRequest.input_files` may name."""
+        return [*BrokerRegistry.broker_options(), *ERIRawParser.options()]
 
     @staticmethod
     def load_all_transactions(
-        args: argparse.Namespace, isin_converter: IsinConverter
+        request: CalculationRequest, isin_converter: IsinConverter
     ) -> list[BrokerTransaction]:
         """Load transactions from all brokers."""
         # Before any file is read, so a problem with one INPUT stops the run
         # with every problem named and nothing loaded.
-        args.plain_inputs = recognise_inputs(args, BrokerRegistry._BROKERS)
+        plain_inputs = recognise_inputs(request, BrokerRegistry._BROKERS)
         all_transactions: list[BrokerTransaction] = []
         with market_rename_evidence() as evidence:
             for broker_class in BrokerRegistry._BROKERS:
-                transactions = broker_class.load_from_args(args)
+                transactions = broker_class.load_inputs(
+                    request.input_files, plain_inputs.get(broker_class, [])
+                )
                 if transactions:
                     LOGGER.info(
                         "Loaded %d transactions from %s",
@@ -206,7 +216,7 @@ class BrokerRegistry:
                 csv_fields(unmapped_vanguard_symbols),
                 location,
             )
-        eri_transactions = ERIRawParser.load_from_args(args)
+        eri_transactions = ERIRawParser.load_inputs(request.input_files, [])
         # Before the filter: a holding no ISIN links to a fund has none of its
         # reports kept, and the calculator warns about it only if the fund has
         # reports at all.

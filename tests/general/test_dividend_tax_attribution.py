@@ -14,6 +14,7 @@ from cgt_calc.exceptions import CalculationError
 from cgt_calc.isin_converter import IsinConverter
 from cgt_calc.main import CapitalGainsCalculator
 from cgt_calc.model import ActionType, BrokerTransaction, CurrencyCode
+from cgt_calc.render_text import render_first_pass
 from cgt_calc.share_prices import SharePrices
 from cgt_calc.spin_off_handler import SpinOffHandler
 
@@ -118,15 +119,12 @@ def _unattributed_warnings(
 
 def _summary_dividend_lines(
     transactions: list[BrokerTransaction],
-    capsys: pytest.CaptureFixture[str],
     tax_year: int = TAX_YEAR,
 ) -> list[str]:
     """Return the dividend lines of the first pass summary."""
-    # Discard whatever an earlier run in the same test printed.
-    capsys.readouterr()
     calculator = _calculator(transactions, tax_year)
-    calculator.prepare_history(transactions)
-    lines = capsys.readouterr().out.splitlines()
+    totals = calculator.prepare_history(transactions)
+    lines = render_first_pass(totals, calculator.portfolio).splitlines()
     header = next((i for i, line in enumerate(lines) if "Dividends" in line), None)
     if header is None:
         return []
@@ -372,9 +370,7 @@ def test_further_withholding_two_payments_could_claim_is_left_out(
     assert len(_unattributed_warnings(transactions, caplog)) == 1
 
 
-def test_tax_left_out_is_still_summarised(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_tax_left_out_is_still_summarised() -> None:
     """Tax no payment can claim shows the broker took it, and that it is left out.
 
     10 and 30 are taken on the days of the two payments; the two 5s fall
@@ -394,7 +390,7 @@ def test_tax_left_out_is_still_summarised(
         dividend_tax_transaction(second, "FOO", 30),
     ]
 
-    assert _summary_dividend_lines(transactions, capsys) == [
+    assert _summary_dividend_lines(transactions) == [
         (
             "  FOO: 300.00, excluding 50.00 taxed at source; 10.00 withheld is "
             "left out of the report (USD)"
@@ -406,9 +402,7 @@ def test_tax_left_out_is_still_summarised(
     ]
 
 
-def test_refund_left_out_is_named_in_the_summary(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_refund_left_out_is_named_in_the_summary() -> None:
     """A refund no payment can claim is named too, as a refund.
 
     30 is taken from each payment and 15 refunded between them, which either
@@ -425,7 +419,7 @@ def test_refund_left_out_is_named_in_the_summary(
         dividend_tax_transaction(second, "FOO", 30),
     ]
 
-    assert _summary_dividend_lines(transactions, capsys) == [
+    assert _summary_dividend_lines(transactions) == [
         (
             "  FOO: 300.00, excluding 45.00 taxed at source; 15.00 refunded is "
             "left out of the report (USD)"
@@ -493,9 +487,7 @@ def test_withholding_stays_with_its_own_broker(
     assert _unattributed_warnings(transactions, caplog) == []
 
 
-def test_summary_and_report_agree_across_the_tax_year_end(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_summary_and_report_agree_across_the_tax_year_end() -> None:
     """The summary puts withholding in the year the report puts it in.
 
     The summary used to count withholding in the year it was posted, so a
@@ -507,38 +499,34 @@ def test_summary_and_report_agree_across_the_tax_year_end(
         dividend_tax_transaction(BORDER_TAX_DATE, "FOO", 15),
     ]
 
-    assert _summary_dividend_lines(transactions, capsys, tax_year=2024) == [
+    assert _summary_dividend_lines(transactions, tax_year=2024) == [
         "  FOO: 100.00, excluding 15.00 taxed at source (USD)"
     ]
     assert _reported(transactions, tax_year=2024) == [
         (BORDER_DIVIDEND_DATE, Decimal(100), Decimal(-15), True)
     ]
 
-    assert _summary_dividend_lines(transactions, capsys, tax_year=2025) == []
+    assert _summary_dividend_lines(transactions, tax_year=2025) == []
     assert _reported(transactions, tax_year=2025) == []
 
 
-def test_summary_counts_withholding_dated_apart_from_its_dividend(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_summary_counts_withholding_dated_apart_from_its_dividend() -> None:
     """Tax posted days after its dividend still reaches the summary."""
     transactions = [
         dividend_transaction(DIVIDEND_DATE, "FOO", 100),
         dividend_tax_transaction(LATER_DATE, "FOO", 15),
     ]
 
-    assert _summary_dividend_lines(transactions, capsys) == [
+    assert _summary_dividend_lines(transactions) == [
         "  FOO: 100.00, excluding 15.00 taxed at source (USD)"
     ]
 
 
-def test_summary_reports_withholding_with_no_dividend(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_summary_reports_withholding_with_no_dividend() -> None:
     """Tax the broker took is summarised even when no dividend can carry it."""
     transactions = [dividend_tax_transaction(DIVIDEND_DATE, "FOO", 15)]
 
-    assert _summary_dividend_lines(transactions, capsys) == [
+    assert _summary_dividend_lines(transactions) == [
         (
             "  FOO: 0.00, excluding 15.00 taxed at source; 15.00 withheld is "
             "left out of the report (USD)"
@@ -547,9 +535,7 @@ def test_summary_reports_withholding_with_no_dividend(
     assert _reported(transactions) == []
 
 
-def test_summary_reports_withholding_beyond_the_limit(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_summary_reports_withholding_beyond_the_limit() -> None:
     """Tax too far from a dividend is summarised but carried by no row.
 
     The two views differ here on purpose. The broker took the tax, so the
@@ -562,7 +548,7 @@ def test_summary_reports_withholding_beyond_the_limit(
         dividend_tax_transaction(BEYOND_LIMIT_DATE, "FOO", 15),
     ]
 
-    assert _summary_dividend_lines(transactions, capsys) == [
+    assert _summary_dividend_lines(transactions) == [
         (
             "  FOO: 100.00, excluding 15.00 taxed at source; 15.00 withheld is "
             "left out of the report (USD)"
@@ -571,9 +557,7 @@ def test_summary_reports_withholding_beyond_the_limit(
     assert _reported(transactions) == [(DIVIDEND_DATE, Decimal(100), Decimal(0), False)]
 
 
-def test_left_out_tax_is_not_named_when_the_line_shows_no_tax(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_left_out_tax_is_not_named_when_the_line_shows_no_tax() -> None:
     """A line that shows no tax taken does not name a part of it as left out.
 
     15 is refunded on the dividend's own day and 10 withheld 31 days later,
@@ -587,7 +571,7 @@ def test_left_out_tax_is_not_named_when_the_line_shows_no_tax(
         dividend_tax_transaction(BEYOND_LIMIT_DATE, "FOO", 10),
     ]
 
-    assert _summary_dividend_lines(transactions, capsys) == ["  FOO: 100.00 (USD)"]
+    assert _summary_dividend_lines(transactions) == ["  FOO: 100.00 (USD)"]
 
 
 def test_withholding_on_its_dividend_date_is_attributed(

@@ -152,3 +152,5 @@
 ^eri-data\.md:.*ExpandMemoryShorthands
 # `--eri-raw-file` is the option name, quoted in the docstrings.
 ^reporting_fund_list\.py:.*SpellCheck.*`eri`
+# "in upper case" is the noun; `eri_raw_file` is an option's name in a request.
+^request\.py:.*(CompoundNouns.*uppercase|SpellCheck.*`eri`)

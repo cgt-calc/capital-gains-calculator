@@ -12,7 +12,7 @@ import pytest
 from cgt_calc.exceptions import CalculationError, ParsingError
 from cgt_calc.model import ActionType, RuleType
 from cgt_calc.parsers.raw import RawParser, RawTransaction
-from cgt_calc.render_text import render_text
+from cgt_calc.render_text import render_first_pass, render_text
 from tests.general.test_calc import create_calculator, get_report
 from tests.utils import report_text
 
@@ -141,24 +141,24 @@ def test_a_reward_adds_no_cash_to_the_balance(tmp_path: Path) -> None:
         )
 
 
-def test_only_the_rewards_of_the_tax_year_are_its_income(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_only_the_rewards_of_the_tax_year_are_its_income(tmp_path: Path) -> None:
     """Two rewards in the year add up; one after it is the next year's.
 
     The first pass totals the year's income by asset, as it does dividends.
     """
-    report = _report(
-        tmp_path,
-        [
-            REWARD,
-            ["2024-07-15", "REWARD", "CRO", "50", "0.12", "0", "GBP"],
-            ["2025-05-01", "REWARD", "CRO", "100", "0.20", "0", "GBP"],
-        ],
-    )
+    rows = [
+        REWARD,
+        ["2024-07-15", "REWARD", "CRO", "50", "0.12", "0", "GBP"],
+        ["2025-05-01", "REWARD", "CRO", "100", "0.20", "0", "GBP"],
+    ]
+    calculator = create_calculator(tax_year=2024)
+
+    totals = calculator.prepare_history(list(_read(tmp_path, rows)))
+    printed = render_first_pass(totals, calculator.portfolio)
+    report = calculator.calculate_capital_gain()
 
     assert report.total_misc_income == Decimal(16)
-    summary = capsys.readouterr().out.split("Miscellaneous income\n")[1]
+    summary = printed.split("Miscellaneous income\n")[1]
     assert summary.splitlines()[0].strip() == "CRO: 16.00 (GBP)"
 
 

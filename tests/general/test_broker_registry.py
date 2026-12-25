@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from cgt_calc.args_parser import create_parser
+from cgt_calc.cli import request_from_args
 from cgt_calc.const import RENAME_DESCRIPTION_PREFIX
 from cgt_calc.isin_converter import IsinConverter
 from cgt_calc.model import ActionType, BrokerTransaction, CurrencyCode, Isin
@@ -20,6 +21,7 @@ from cgt_calc.parsers.broker_registry import BrokerRegistry, _resolve_isins
 from cgt_calc.parsers.eri.raw import ERIRawParser
 from cgt_calc.parsers.raw import RawParser
 from cgt_calc.parsers.vanguard import VanguardTransaction
+from cgt_calc.request import CalculationRequest
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -51,10 +53,10 @@ def test_load_all_transactions_without_files(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Warn when no transactions are found."""
-    args = create_parser().parse_args(["--year", "2023"])
+    request = CalculationRequest(tax_year=2023)
 
     with caplog.at_level(logging.WARNING):
-        transactions = BrokerRegistry.load_all_transactions(args, IsinConverter())
+        transactions = BrokerRegistry.load_all_transactions(request, IsinConverter())
 
     assert transactions == []
     assert "Found 0 broker transactions" in caplog.text
@@ -70,10 +72,10 @@ def test_load_all_transactions_from_raw_file(
         "2023-02-09,DIVIDEND,OPRA,4200,0.80,0.0,USD\n"
         "2022-11-14,SELL,META,19,116.00,0.05,USD\n"
     )
-    args = create_parser().parse_args(["--year", "2023", "--raw-file", str(raw_file)])
+    request = CalculationRequest(tax_year=2023, input_files={"raw_file": raw_file})
 
     with caplog.at_level(logging.INFO):
-        transactions = BrokerRegistry.load_all_transactions(args, IsinConverter())
+        transactions = BrokerRegistry.load_all_transactions(request, IsinConverter())
 
     assert len(transactions) == 2
     assert "Loaded 2 transactions from RAW format" in caplog.text
@@ -93,13 +95,13 @@ def test_vanguard_warning_lists_symbols_as_usable_csv_fields(
 ) -> None:
     """List each symbol as text that can be pasted into the cache verbatim."""
     vanguard_file = _write_vanguard_csv(tmp_path, fund_name)
-    args = create_parser().parse_args(
-        ["--year", "2023", "--vanguard-file", str(vanguard_file)]
+    request = CalculationRequest(
+        tax_year=2023, input_files={"vanguard_file": vanguard_file}
     )
 
     with caplog.at_level(logging.WARNING):
         BrokerRegistry.load_all_transactions(
-            args, IsinConverter(isin_translation_file=tmp_path / "isin.csv")
+            request, IsinConverter(isin_translation_file=tmp_path / "isin.csv")
         )
 
     warning = _vanguard_warning(caplog)
@@ -115,15 +117,15 @@ def test_vanguard_symbol_without_isin_mapping_warns(
 ) -> None:
     """Warn that ERI cannot be matched to an unmapped Vanguard symbol."""
     vanguard_file = _write_vanguard_csv(tmp_path)
-    args = create_parser().parse_args(
-        ["--year", "2023", "--vanguard-file", str(vanguard_file)]
+    request = CalculationRequest(
+        tax_year=2023, input_files={"vanguard_file": vanguard_file}
     )
 
     cache = tmp_path / "isin_translation.csv"
     converter = IsinConverter(isin_translation_file=cache)
 
     with caplog.at_level(logging.WARNING):
-        BrokerRegistry.load_all_transactions(args, converter)
+        BrokerRegistry.load_all_transactions(request, converter)
 
     warning = _vanguard_warning(caplog)
     assert "no ISIN mapping was found for: Foo Fund" in warning
@@ -142,21 +144,23 @@ def test_vanguard_warning_omits_cache_path_when_flag_is_cleared(
 ) -> None:
     """Do not advertise a cache location when the flag was explicitly cleared."""
     vanguard_file = _write_vanguard_csv(tmp_path)
-    args = create_parser().parse_args(
-        [
-            "--year",
-            "2023",
-            "--vanguard-file",
-            str(vanguard_file),
-            "--isin-translation-file",
-            "",
-        ]
+    request = request_from_args(
+        create_parser().parse_args(
+            [
+                "--year",
+                "2023",
+                "--vanguard-file",
+                str(vanguard_file),
+                "--isin-translation-file",
+                "",
+            ]
+        )
     )
 
-    converter = IsinConverter(isin_translation_file=args.isin_translation_file)
+    converter = IsinConverter(isin_translation_file=request.isin_translation_file)
 
     with caplog.at_level(logging.WARNING):
-        BrokerRegistry.load_all_transactions(args, converter)
+        BrokerRegistry.load_all_transactions(request, converter)
 
     warning = _vanguard_warning(caplog)
     assert "no ISIN mapping was found for: Foo Fund" in warning
@@ -168,14 +172,14 @@ def test_vanguard_symbol_with_isin_mapping_does_not_warn(
 ) -> None:
     """Do not warn when a Vanguard symbol has an explicit ISIN mapping."""
     vanguard_file = _write_vanguard_csv(tmp_path)
-    args = create_parser().parse_args(
-        ["--year", "2023", "--vanguard-file", str(vanguard_file)]
+    request = CalculationRequest(
+        tax_year=2023, input_files={"vanguard_file": vanguard_file}
     )
     converter = IsinConverter()
     converter.data[Isin("US0378331005")] = {"Foo Fund"}
 
     with caplog.at_level(logging.WARNING):
-        BrokerRegistry.load_all_transactions(args, converter)
+        BrokerRegistry.load_all_transactions(request, converter)
 
     assert "no ISIN mapping was found" not in caplog.text
 

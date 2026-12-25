@@ -11,7 +11,7 @@ import logging
 import sys
 from typing import TYPE_CHECKING
 
-from colorama import Fore, Style
+from colorama import Fore
 
 from .const import (
     BALANCE_CHECK_CONTEXT_ROWS,
@@ -37,7 +37,7 @@ from .exceptions import (
     raw_file_to_add_to,
 )
 from .exchanges import expand_to_legs
-from .logging import bullet, style_text
+from .logging import style_text
 from .model import (
     ActionType,
     BrokerTransaction,
@@ -296,7 +296,7 @@ def _match_gifts_to_rows(
 
 @dataclass(frozen=True)
 class FirstPassTotals:
-    """Running totals the first pass reports at the end.
+    """Running totals the first pass returns at the end.
 
     `dividends`, `dividends_tax`, `dividends_tax_left_out` and `misc_incomes`
     are keyed by (symbol, currency); the rest by (broker, currency).
@@ -1990,8 +1990,8 @@ class TransactionIngester:
     def prepare_history(
         self,
         transactions: list[BrokerTransaction],
-    ) -> None:
-        """Run the first pass over the broker transactions."""
+    ) -> FirstPassTotals:
+        """Run the first pass over the broker transactions and total them."""
         self.raw_file = raw_file_of(transactions)
         transactions = expand_to_legs(transactions)
         self.history.first_date = _first_history_date(transactions)
@@ -2271,16 +2271,20 @@ class TransactionIngester:
         for symbol_and_currency, tax in dividends_tax_left_out.items():
             dividends_tax[symbol_and_currency] += tax
 
-        self.first_pass_report(
-            FirstPassTotals(
-                balance=balance,
-                dividends=dividends,
-                dividends_tax=dividends_tax,
-                dividends_tax_left_out=dividends_tax_left_out,
-                interests=interests,
-                interest_taxes=interest_taxes,
-                misc_incomes=misc_incomes,
-            )
+        LOGGER.info(
+            "\n%s\n",
+            style_text(
+                "First pass complete", colour=Fore.GREEN, emoji="✅", stream=sys.stderr
+            ),
+        )
+        return FirstPassTotals(
+            balance=balance,
+            dividends=dividends,
+            dividends_tax=dividends_tax,
+            dividends_tax_left_out=dividends_tax_left_out,
+            interests=interests,
+            interest_taxes=interest_taxes,
+            misc_incomes=misc_incomes,
         )
 
     def _dividend_tax_in_year(
@@ -2292,70 +2296,3 @@ class TransactionIngester:
             if self.date_in_tax_year(date) and tax.currency is not None:
                 totals[symbol, tax.currency] += tax.amount
         return totals
-
-    def first_pass_report(self, totals: FirstPassTotals) -> None:
-        """Print the results of the first pass."""
-        LOGGER.info(
-            "\n%s\n",
-            style_text(
-                "First pass complete", colour=Fore.GREEN, emoji="✅", stream=sys.stderr
-            ),
-        )
-        bul = bullet(sys.stdout)
-        print(style_text("Final portfolio", colour=Style.BRIGHT, emoji="📊"))
-        if not self.run.portfolio:
-            print(f"{bul}(none)")
-        for stock, position in sorted(self.run.portfolio.items()):
-            print(f"{bul}{stock}: {position}")
-        print()
-        print(style_text("Final balance", colour=Style.BRIGHT, emoji="💰"))
-        for (broker, currency), amount in totals.balance.items():
-            print(f"{bul}{broker}: {round_decimal(amount, 2)} ({currency})")
-        # Withholding can arrive without income in the same run, so taxed
-        # symbols are listed even when no dividend was paid. A tax-only
-        # entry whose withholding rounds to 0.00, or is a net refund, has
-        # nothing to display, so it is left out entirely.
-        keys = list(totals.dividends)
-        keys += [key for key in totals.dividends_tax if key not in totals.dividends]
-        dividend_lines = []
-        for symbol, currency in keys:
-            amount = totals.dividends.get((symbol, currency), Decimal(0))
-            tax = round_decimal(
-                -totals.dividends_tax.get((symbol, currency), Decimal(0)), 2
-            )
-            if (symbol, currency) not in totals.dividends and tax <= 0:
-                continue
-            tax_str = f", excluding {tax} taxed at source" if tax > 0 else ""
-            left_out = round_decimal(
-                -totals.dividends_tax_left_out.get((symbol, currency), Decimal(0)), 2
-            )
-            # The warnings say this tax is left out of the report, so a total
-            # that counts it names it, or the two would contradict each other.
-            if tax_str and left_out > 0:
-                tax_str += f"; {left_out} withheld is left out of the report"
-            elif tax_str and left_out < 0:
-                tax_str += f"; {-left_out} refunded is left out of the report"
-            dividend_lines.append(
-                f"{bul}{symbol}: {round_decimal(amount, 2)}{tax_str} ({currency})"
-            )
-        if dividend_lines:
-            print()
-            print(style_text("Dividends", colour=Style.BRIGHT, emoji="💵"))
-            for line in dividend_lines:
-                print(line)
-        if totals.interests:
-            print()
-            print(style_text("Interest", colour=Style.BRIGHT, emoji="🏦"))
-            for (broker, currency), amount in totals.interests.items():
-                print(f"{bul}{broker}: {round_decimal(amount, 2)} ({currency})")
-        if totals.interest_taxes:
-            print()
-            print(style_text("Interest taxes", colour=Style.BRIGHT, emoji="🧾"))
-            for (broker, currency), amount in totals.interest_taxes.items():
-                print(f"{bul}{broker}: {round_decimal(-amount, 2)} ({currency})")
-        if totals.misc_incomes:
-            print()
-            print(style_text("Miscellaneous income", colour=Style.BRIGHT, emoji="🎁"))
-            for (symbol, currency), amount in totals.misc_incomes.items():
-                print(f"{bul}{symbol}: {round_decimal(amount, 2)} ({currency})")
-        print()

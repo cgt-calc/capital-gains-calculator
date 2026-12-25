@@ -66,8 +66,8 @@ class ParsingError(CgtError):
 def not_text_in(encoding: str, file: Path) -> ParsingError:
     """Say that ``file`` is not text in ``encoding``, and how to put it right."""
     name = "UTF-8" if encoding.lower().startswith("utf") else encoding.title()
-    # The stdin marker, args_validators.STDIN_PATH, which cannot be
-    # imported here without a cycle.
+    # The stdin marker, const.STDIN_PATH, which cannot be imported here
+    # without a cycle.
     if str(file) == "-":
         detail = (
             f"standard input is not {name} text. What is piped or redirected "
@@ -153,8 +153,8 @@ def raw_file_to_add_to(raw_file: Path | None) -> str:
 
     cgt-calc reads one --raw-file, so a run that already reads one has the
     row added to it, named as it was passed. Standard input has no name to
-    give. The stdin marker is args_validators.STDIN_PATH, which cannot be
-    imported here without a cycle.
+    give. The stdin marker is const.STDIN_PATH, which cannot be imported here
+    without a cycle.
     """
     if raw_file is None:
         return "a file passed with --raw-file"

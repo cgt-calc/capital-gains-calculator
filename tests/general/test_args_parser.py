@@ -22,20 +22,20 @@ from cgt_calc.args_parser import (
     resolve_reporting_period,
 )
 from cgt_calc.args_validators import (
-    STDIN_PATH,
     existing_directory_type,
     existing_file_or_stdin_type,
     existing_file_type,
     optional_cache_file_type,
 )
+from cgt_calc.cli import main
 from cgt_calc.const import (
     DEFAULT_EXCHANGE_RATES_FILE,
     DEFAULT_ISIN_TRANSLATION_FILE,
     DEFAULT_REPORT_PATH,
     DEFAULT_SPIN_OFF_FILE,
     EARLIEST_TAX_YEAR,
+    STDIN_PATH,
 )
-from cgt_calc.main import main
 from cgt_calc.model import DatePeriod
 
 ReturnType = TextIO | IO[bytes]

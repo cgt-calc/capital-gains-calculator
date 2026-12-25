@@ -13,7 +13,7 @@ import sys
 
 import pytest
 
-from cgt_calc.args_validators import STDIN_PATH
+from cgt_calc.const import STDIN_PATH
 from cgt_calc.exceptions import InvalidTransactionError, ParsingError
 from cgt_calc.logging import force_utf8_stdio
 from cgt_calc.model import (

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import datetime as dt
 from decimal import Decimal
 import logging
@@ -10,14 +11,14 @@ from pathlib import Path
 import re
 from typing import TYPE_CHECKING, override
 
-from .const import EARLIEST_TAX_YEAR
+from .const import EARLIEST_TAX_YEAR, STDIN_PATH
+from .exceptions import CgtError
 from .model import DatePeriod
+from .request import check_cache_path, check_input_path
 from .version import DISTRIBUTION_NAME, get_version
 
-STDIN_PATH = Path("-")
-
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Generator, Sequence
     from typing import Any
 
 LOGGER = logging.getLogger(__name__)
@@ -121,25 +122,13 @@ def _expand_user(value: str) -> Path:
         ) from err
 
 
-def _ensure_readable_file(path: Path, value: str) -> None:
-    """Raise ArgumentTypeError when file cannot be read."""
+@contextmanager
+def _as_argument_error() -> Generator[None]:
+    """Report a refused path the way argparse reports a wrong value."""
     try:
-        with path.open("rb"):
-            pass
-    except OSError as err:
-        raise argparse.ArgumentTypeError(
-            f"unable to read file path: '{value}': {err}"
-        ) from err
-
-
-def _ensure_readable_directory(path: Path, value: str) -> None:
-    """Raise ArgumentTypeError when directory contents cannot be listed."""
-    try:
-        next(path.iterdir(), None)
-    except OSError as err:
-        raise argparse.ArgumentTypeError(
-            f"unable to read directory path: '{value}': {err}"
-        ) from err
+        yield
+    except CgtError as err:
+        raise argparse.ArgumentTypeError(str(err)) from err
 
 
 def optional_cache_file_type(value: str) -> Path | None:
@@ -152,39 +141,20 @@ def optional_cache_file_type(value: str) -> Path | None:
     """
     if value.strip() == "":
         return None
+    # Refused as typed: as a Path it is the same as './-', which names a file.
     if value == "-":
         raise argparse.ArgumentTypeError("expected file path, got stdin marker: '-'")
     path = _expand_user(value)
-    if path.exists():
-        if path.is_dir():
-            raise argparse.ArgumentTypeError(
-                f"expected file path, got directory: '{value}'"
-            )
-        if not path.is_file():
-            # Every cache is read back through Path.is_file(), so a pipe,
-            # socket or device would be written to and then never read again.
-            raise argparse.ArgumentTypeError(
-                f"expected regular file path, got: '{value}'"
-            )
-        _ensure_readable_file(path, value)
+    with _as_argument_error():
+        check_cache_path(path, value)
     return path
 
 
 def _existing_path_type(value: str, *, require_dir: bool) -> Path:
     """Ensure provided path exists and matches expected type."""
     path = _expand_user(value)
-    if not path.exists():
-        raise argparse.ArgumentTypeError(f"path does not exist: '{value}'")
-    if require_dir and not path.is_dir():
-        raise argparse.ArgumentTypeError(f"expected directory path, got: '{value}'")
-    if not require_dir and not (path.is_file() or path.is_fifo()):
-        raise argparse.ArgumentTypeError(f"expected file path, got: '{value}'")
-    if require_dir:
-        _ensure_readable_directory(path, value)
-    elif not path.is_fifo():
-        # Opening a pipe blocks until a writer attaches, and the probe would
-        # consume from the stream the real read needs.
-        _ensure_readable_file(path, value)
+    with _as_argument_error():
+        check_input_path(path, value, folder=require_dir)
     return path
 
 
