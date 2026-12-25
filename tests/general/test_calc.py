@@ -186,6 +186,8 @@ def test_main_prints_help_when_no_arguments(module: str) -> None:
         capture_output=True,
         encoding="utf-8",
         check=False,
+        # A narrow terminal would wrap the line straight after the name.
+        env=os.environ | {"COLUMNS": "80"},
     )
     program = (
         f"{Path(sys.executable).name} -m cgt_calc.{module}"

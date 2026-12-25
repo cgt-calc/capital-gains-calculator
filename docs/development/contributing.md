@@ -130,7 +130,7 @@ The calculation has two passes:
 - `__init__.py` handles command-line input and output, and is where `main`, `init` and
     `calculate_cgt` are imported from. It turns the parsed arguments into a `CalculationRequest`.
 - `args_parser.py` and `args_validators.py` define the options and check their values.
-- `render_text.py` formats the report for the terminal without calculating it.
+- `render_text.py` formats the report for the terminal and calculates the tax estimates shown there.
 - `__main__.py`, and `main.py` one folder up, only start it: `python -m cgt_calc.cli` and
     `python -m cgt_calc.main`.
 
