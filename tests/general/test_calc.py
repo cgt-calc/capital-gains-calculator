@@ -24,6 +24,7 @@ import pytest
 import typst
 
 from cgt_calc import stock_split_planning
+from cgt_calc.cli import main
 from cgt_calc.const import (
     BALANCE_CHECK_CONTEXT_ROWS,
     BASIC_RATE_LIMITS,
@@ -46,7 +47,7 @@ from cgt_calc.exceptions import (
     QuantityNotPositiveError,
 )
 from cgt_calc.isin_converter import IsinConverter
-from cgt_calc.main import CapitalGainsCalculator, main
+from cgt_calc.main import CapitalGainsCalculator
 from cgt_calc.model import (
     ActionType,
     BrokerTransaction,

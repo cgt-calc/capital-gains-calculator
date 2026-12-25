@@ -307,6 +307,9 @@ ISIN_TICKER_ALIASES: Final[dict[tuple[Isin, str], str]] = {
 # For ActionType.RENAME: set symbol=new_ticker, description=f"{RENAME_DESCRIPTION_PREFIX}{old_ticker}"
 RENAME_DESCRIPTION_PREFIX: Final = "renamed from "
 
+# The path that stands for standard input where a broker input is expected.
+STDIN_PATH: Final = Path("-")
+
 
 # =============================================================================
 # Resource files

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 from collections import OrderedDict, defaultdict
 import csv
 from dataclasses import dataclass, field, replace
@@ -14,16 +13,7 @@ import itertools
 import logging
 from typing import TYPE_CHECKING, ClassVar, Final, TextIO, override
 
-import shtab
-
-from cgt_calc.args_validators import (
-    STDIN_PATH,
-    DeprecatedAction,
-    existing_directory_type,
-    existing_file_or_stdin_type,
-    set_completer,
-)
-from cgt_calc.const import US_MARKET
+from cgt_calc.const import STDIN_PATH, US_MARKET
 from cgt_calc.exceptions import (
     CgtError,
     ParsingError,
@@ -58,6 +48,7 @@ from cgt_calc.util import is_blank_row, parse_decimal
 
 from .base_parsers import (
     BaseSingleFileParser,
+    InputOption,
     missing_columns,
     next_account_token,
     read_csv_rows,
@@ -67,6 +58,7 @@ from .base_parsers import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from .base_parsers import PlainInput
@@ -1120,15 +1112,15 @@ class SchwabParser(BaseSingleFileParser[BrokerTransaction]):
 
     @classmethod
     @override
-    def given_options(cls, args: argparse.Namespace) -> list[tuple[str, Path]]:
-        """List each Schwab option the run gives, with its path."""
-        options = (
-            ("--schwab-file", args.schwab_file),
-            ("--schwab-dir", args.schwab_dir),
-            ("--schwab-award-file", args.schwab_award_file),
-            ("--schwab-equity-award-json", args.schwab_equity_award_json),
-        )
-        return [(option, path) for option, path in options if path]
+    def given_options(cls, input_files: Mapping[str, Path]) -> list[tuple[str, Path]]:
+        """List each Schwab option the run gives, with its path.
+
+        The main history comes first: a file two options both give is named by
+        the first of them.
+        """
+        given = super().given_options(input_files)
+        main_options = {"--schwab-file": 0, "--schwab-dir": 1}
+        return sorted(given, key=lambda pair: main_options.get(pair[0], 2))
 
     @classmethod
     @override
@@ -1144,72 +1136,48 @@ class SchwabParser(BaseSingleFileParser[BrokerTransaction]):
         return kind == MAIN_HISTORY
 
     @classmethod
-    def _plain_of(cls, args: argparse.Namespace, kind: str) -> list[PlainInput]:
-        """Return the plain INPUTs recognised as `kind`."""
-        return [plain for plain in cls.plain_inputs(args) if plain.kind == kind]
-
-    @classmethod
-    def _main_history_given(cls, args: argparse.Namespace) -> bool:
-        """Say whether the run gives a main transaction history."""
-        return bool(
-            args.schwab_file or args.schwab_dir or cls._plain_of(args, MAIN_HISTORY)
-        )
-
-    @classmethod
     @override
-    def register_arguments(cls, arg_group: argparse._ArgumentGroup) -> None:
-        """Register argparse arguments for this broker."""
-        set_completer(
-            arg_group.add_argument(
+    def options(cls) -> list[InputOption]:
+        """List the options that give Schwab's files."""
+        return [
+            InputOption(
                 "--schwab-award-file",
-                type=existing_file_or_stdin_type,
-                default=None,
-                metavar="PATH",
-                help="Charles Schwab Equity Awards export as CSV or JSON: the "
+                "Charles Schwab Equity Awards export as CSV or JSON: the "
                 "award account's complete history, or the export that only "
                 "prices vests in the main history",
+                deprecated_flags=("--schwab-award",),
             ),
-            shtab.FILE,
-        )
-        arg_group.add_argument(
-            "--schwab-award",
-            action=DeprecatedAction,
-            dest="schwab_award_file",
-            type=existing_file_or_stdin_type,
-            help=argparse.SUPPRESS,
-        )
-        # Named when it read only JSON, and replaced by --schwab-award-file,
-        # which reads every layout. It keeps a destination of its own rather
-        # than sharing schwab_award_file, so that given both, _load_award_file
-        # refuses the pair and says how to choose between the two files.
-        arg_group.add_argument(
-            "--schwab-equity-award-json",
-            "--schwab_equity_award_json",
-            action=DeprecatedAction,
-            type=existing_file_or_stdin_type,
-            help=argparse.SUPPRESS,
-        )
-        # Schwab keeps both forms: `--schwab-file` predates the directory
-        # support, so removing it would break every existing command. The
-        # other directory brokers replaced their file flag instead.
-        set_completer(
-            arg_group.add_argument(
+            # Named when it read only JSON, and replaced by --schwab-award-file,
+            # which reads every layout. It keeps a name of its own rather than
+            # being a deprecated flag of that option, so that given both,
+            # _load_award_file refuses the pair and says how to choose between
+            # the two files.
+            InputOption(
+                "--schwab-equity-award-json",
+                None,
+                deprecated_flags=("--schwab_equity_award_json",),
+            ),
+            # Schwab keeps both forms: `--schwab-file` predates the directory
+            # support, so removing it would break every existing command. The
+            # other directory brokers replaced their file flag instead.
+            InputOption(
                 "--schwab-dir",
-                type=existing_directory_type,
-                default=None,
-                metavar="DIR",
-                help="directory with several Charles Schwab transaction history "
+                "directory with several Charles Schwab transaction history "
                 "exports in CSV format (incompatible with --schwab-file)",
+                folder=True,
             ),
-            shtab.DIRECTORY,
-        )
-        super().register_arguments(arg_group)
+            *super().options(),
+        ]
 
     @classmethod
     @override
-    def load_from_args(cls, args: argparse.Namespace) -> list[BrokerTransaction]:
-        """Load broker data from parsed arguments."""
-        if args.schwab_dir and args.schwab_file:
+    def load_inputs(
+        cls, input_files: Mapping[str, Path], plain_inputs: Sequence[PlainInput]
+    ) -> list[BrokerTransaction]:
+        """Load the files given by option, then the plain INPUTs."""
+        main_file = input_files.get("schwab_file")
+        main_dir = input_files.get("schwab_dir")
+        if main_dir and main_file:
             # main() rejects this through argparse, for the usage message and
             # exit code 2. Repeated here because this is the layer that knows
             # both flags: taking the directory branch silently would drop
@@ -1219,14 +1187,20 @@ class SchwabParser(BaseSingleFileParser[BrokerTransaction]):
                 "--schwab-file and --schwab-dir cannot be used together. Pass "
                 "the directory holding every export, or the single file."
             )
-        award_transactions = cls._load_award_file(args)
         # Recognition refuses plain main-history files next to an option.
-        plain_main = cls._plain_of(args, MAIN_HISTORY)
+        plain_main = [plain for plain in plain_inputs if plain.kind == MAIN_HISTORY]
+        plain_awards = [plain for plain in plain_inputs if plain.kind == AWARD_EXPORT]
+        main_given = bool(main_file or main_dir or plain_main)
+        award_file = input_files.get("schwab_award_file")
+        award_json = input_files.get("schwab_equity_award_json")
+        award_transactions = cls._load_award_file(
+            award_file, award_json, plain_awards, main_given=main_given
+        )
         main_transactions: list[BrokerTransaction] = []
-        if args.schwab_dir:
-            main_transactions += cls.load_from_dir(args.schwab_dir)
-        elif args.schwab_file:
-            main_transactions += cls.load_from_file(args.schwab_file)
+        if main_dir:
+            main_transactions += cls.load_from_dir(main_dir)
+        elif main_file:
+            main_transactions += cls.load_from_file(main_file)
         elif len(plain_main) == 1:
             main_transactions += cls.load_plain(plain_main[0])
         elif plain_main:
@@ -1239,12 +1213,8 @@ class SchwabParser(BaseSingleFileParser[BrokerTransaction]):
         # combination is accepted with a warning rather than refused. Only
         # once the main history has loaded: a run that stops on it produces no
         # report to check.
-        if cls.awards_prices.from_complete_export and cls._main_history_given(args):
-            award_path = (
-                args.schwab_award_file
-                or args.schwab_equity_award_json
-                or cls._plain_of(args, AWARD_EXPORT)[0].path
-            )
+        if cls.awards_prices.from_complete_export and main_given:
+            award_path = award_file or award_json or plain_awards[0].path
             LOGGER.warning(
                 "%s was imported %s alongside the main "
                 "Schwab history. cgt-calc does not check one against the "
@@ -1266,7 +1236,14 @@ class SchwabParser(BaseSingleFileParser[BrokerTransaction]):
         return transactions
 
     @classmethod
-    def _load_award_file(cls, args: argparse.Namespace) -> list[BrokerTransaction]:
+    def _load_award_file(
+        cls,
+        award_file: Path | None,
+        award_json: Path | None,
+        plain_awards: Sequence[PlainInput],
+        *,
+        main_given: bool,
+    ) -> list[BrokerTransaction]:
         """Read --schwab-award-file and route it by what it holds.
 
         An award-price CSV supplies `awards_prices` and imports nothing, and
@@ -1280,7 +1257,7 @@ class SchwabParser(BaseSingleFileParser[BrokerTransaction]):
         account, and none is known to exist.
         """
         cls.awards_prices = AwardPrices(award_prices={})
-        if args.schwab_award_file and args.schwab_equity_award_json:
+        if award_file and award_json:
             raise CgtError(
                 "--schwab-award-file and --schwab-equity-award-json were both "
                 "given. cgt-calc reads one Equity Awards export per run: pass "
@@ -1290,11 +1267,11 @@ class SchwabParser(BaseSingleFileParser[BrokerTransaction]):
                 # One literal, so that the link check reads the whole address.
                 "https://cgt-calc.uk/brokers/schwab/#combining-a-main-history-with-a-complete-export"
             )
-        award_path = args.schwab_award_file or args.schwab_equity_award_json
+        award_path = award_file or award_json
         text = None
         given = AwardPrices.given
         # Recognition refuses an award INPUT next to the option, and a second.
-        for plain in cls._plain_of(args, AWARD_EXPORT):
+        for plain in plain_awards:
             award_path, text, given = plain.path, plain.text, "as INPUT"
         if award_path is None:
             return []
@@ -1320,7 +1297,7 @@ class SchwabParser(BaseSingleFileParser[BrokerTransaction]):
         # its rows cgt-calc declines to use.
         price_only = lapse_only_rows(content, award_path)
         if price_only is not None:
-            if not cls._main_history_given(args):
+            if not main_given:
                 raise CgtError(price_only_alone_message())
             rows, names = price_only
             lapse_prices = lapse_award_prices(rows, award_path, names)
@@ -1506,7 +1483,7 @@ class SchwabParser(BaseSingleFileParser[BrokerTransaction]):
         """Parse the rows of one Schwab CSV, without any cross-row pass.
 
         A ``classmethod`` because pricing a vest needs ``cls.awards_prices``,
-        which ``load_from_args`` fills in from ``--schwab-award-file``.
+        which ``load_inputs`` fills in from ``--schwab-award-file``.
         """
         lines = read_csv_rows(file, file_path)
         if not lines:

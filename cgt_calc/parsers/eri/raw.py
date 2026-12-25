@@ -8,11 +8,11 @@ import io
 from typing import TYPE_CHECKING, Final, TextIO, override
 
 if TYPE_CHECKING:
-    import argparse
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from cgt_calc.model import BrokerTransaction
+    from cgt_calc.parsers.base_parsers import PlainInput
 
 from cgt_calc.const import ERI_RESOURCE_FOLDER
 from cgt_calc.csv_columns import CsvColumns
@@ -105,8 +105,10 @@ class ERIRawParser(BaseSingleFileParser[ERIRaw]):
 
     @classmethod
     @override
-    def load_from_args(cls, args: argparse.Namespace) -> list[BrokerTransaction]:
-        """Load ERI data from arguments and pre-packaged data."""
+    def load_inputs(
+        cls, input_files: Mapping[str, Path], plain_inputs: Sequence[PlainInput]
+    ) -> list[BrokerTransaction]:
+        """Load the pre-packaged ERI data, then the file given by option."""
         transactions: list[BrokerTransaction] = []
         for entry in (
             resources.files(RESOURCES_PACKAGE).joinpath(ERI_RESOURCE_FOLDER).iterdir()
@@ -114,7 +116,7 @@ class ERIRawParser(BaseSingleFileParser[ERIRaw]):
             if entry.is_file() and entry.name.endswith(".csv"):
                 with resources.as_file(entry) as path:
                     transactions += cls.load_from_file(path, show_parsing_msg=False)
-        transactions += super().load_from_args(args)
+        transactions += super().load_inputs(input_files, plain_inputs)
         return transactions
 
     @classmethod

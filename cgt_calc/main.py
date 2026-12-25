@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 from colorama import Fore
 
 from .calculator_state import CalculatorState
-from .cli import calculate_cgt, init, main
 from .const import (
     CAPITAL_GAIN_ALLOWANCES,
     DIVIDEND_ALLOWANCES,
@@ -26,7 +25,7 @@ from .eri_gaps import (
 )
 from .exceptions import CurrentPriceRequestError
 from .income import IncomeProcessor
-from .ingestion import TransactionIngester
+from .ingestion import FirstPassTotals, TransactionIngester
 from .logging import style_text
 from .matching import Matcher
 from .model import (
@@ -52,9 +51,7 @@ if TYPE_CHECKING:
     from .spin_off_handler import SpinOffHandler
     from .stock_splits import SplitTransformation
 
-# The CLI entry points live in cgt_calc.cli now; re-exported here so
-# existing imports and `python -m cgt_calc.main` keep working.
-__all__ = ["CapitalGainsCalculator", "calculate_cgt", "init", "main"]
+__all__ = ["CapitalGainsCalculator"]
 
 LOGGER = logging.getLogger(__name__)
 
@@ -175,8 +172,8 @@ class CapitalGainsCalculator:
     def prepare_history(
         self,
         transactions: list[BrokerTransaction],
-    ) -> None:
-        """Run the first pass over the broker transactions.
+    ) -> FirstPassTotals:
+        """Run the first pass over the broker transactions and total them.
 
         Runs once per calculator, whether or not it succeeds: a second run
         would accumulate into the history the first one recorded.
@@ -187,8 +184,9 @@ class CapitalGainsCalculator:
                 "a new one to ingest again"
             )
         self.run.ingestion_started = True
-        self.ingester.prepare_history(transactions)
+        totals = self.ingester.prepare_history(transactions)
         self.run.ingested = True
+        return totals
 
     def calculate(
         self,
@@ -476,4 +474,8 @@ class CapitalGainsCalculator:
 
 
 if __name__ == "__main__":
+    # `python -m cgt_calc.main` runs the command line, which this module
+    # otherwise knows nothing of.
+    from .cli import init
+
     init()

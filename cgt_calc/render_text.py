@@ -23,9 +23,11 @@ from .report_view import EventKind, Outcome, build_report_view
 from .util import exact_str, round_decimal, strip_zeros
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     import datetime as dt
 
-    from .model import CapitalGainsReport
+    from .ingestion import FirstPassTotals
+    from .model import CapitalGainsReport, Position
     from .report_view import LineView
 
 # How the list of disposals words each kind.
@@ -35,6 +37,68 @@ _DISPOSAL_VERBS: Final = {
     EventKind.GIFT_CONNECTED: "gave away",
     EventKind.GIFT_UNCONNECTED: "gave away",
 }
+
+
+def render_first_pass(
+    totals: FirstPassTotals, portfolio: Mapping[str, Position]
+) -> str:
+    """Return the summary of the whole history, printed before the report."""
+    bul = bullet(sys.stdout)
+    lines = [style_text("Final portfolio", colour=Style.BRIGHT, emoji="📊")]
+    if not portfolio:
+        lines.append(f"{bul}(none)")
+    lines += [
+        f"{bul}{stock}: {position}" for stock, position in sorted(portfolio.items())
+    ]
+    lines += ["", style_text("Final balance", colour=Style.BRIGHT, emoji="💰")]
+    for (broker, currency), amount in totals.balance.items():
+        lines.append(f"{bul}{broker}: {round_decimal(amount, 2)} ({currency})")
+    # Withholding can arrive without income in the same run, so taxed
+    # symbols are listed even when no dividend was paid. A tax-only
+    # entry whose withholding rounds to 0.00, or is a net refund, has
+    # nothing to display, so it is left out entirely.
+    keys = list(totals.dividends)
+    keys += [key for key in totals.dividends_tax if key not in totals.dividends]
+    dividend_lines = []
+    for symbol, currency in keys:
+        amount = totals.dividends.get((symbol, currency), Decimal(0))
+        tax = round_decimal(
+            -totals.dividends_tax.get((symbol, currency), Decimal(0)), 2
+        )
+        if (symbol, currency) not in totals.dividends and tax <= 0:
+            continue
+        tax_str = f", excluding {tax} taxed at source" if tax > 0 else ""
+        left_out = round_decimal(
+            -totals.dividends_tax_left_out.get((symbol, currency), Decimal(0)), 2
+        )
+        # The warnings say this tax is left out of the report, so a total
+        # that counts it names it, or the two would contradict each other.
+        if tax_str and left_out > 0:
+            tax_str += f"; {left_out} withheld is left out of the report"
+        elif tax_str and left_out < 0:
+            tax_str += f"; {-left_out} refunded is left out of the report"
+        dividend_lines.append(
+            f"{bul}{symbol}: {round_decimal(amount, 2)}{tax_str} ({currency})"
+        )
+    if dividend_lines:
+        lines += ["", style_text("Dividends", colour=Style.BRIGHT, emoji="💵")]
+        lines += dividend_lines
+    if totals.interests:
+        lines += ["", style_text("Interest", colour=Style.BRIGHT, emoji="🏦")]
+        for (broker, currency), amount in totals.interests.items():
+            lines.append(f"{bul}{broker}: {round_decimal(amount, 2)} ({currency})")
+    if totals.interest_taxes:
+        lines += ["", style_text("Interest taxes", colour=Style.BRIGHT, emoji="🧾")]
+        for (broker, currency), amount in totals.interest_taxes.items():
+            lines.append(f"{bul}{broker}: {round_decimal(-amount, 2)} ({currency})")
+    if totals.misc_incomes:
+        lines += [
+            "",
+            style_text("Miscellaneous income", colour=Style.BRIGHT, emoji="🎁"),
+        ]
+        for (symbol, currency), amount in totals.misc_incomes.items():
+            lines.append(f"{bul}{symbol}: {round_decimal(amount, 2)} ({currency})")
+    return "\n".join(lines) + "\n\n"
 
 
 def render_text(report: CapitalGainsReport, income: Decimal | None = None) -> str:

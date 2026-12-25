@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.args_validators import STDIN_PATH
+from cgt_calc.const import STDIN_PATH
 from cgt_calc.currency_converter import CurrencyConverter
 from cgt_calc.exceptions import ParsingError
 from cgt_calc.isin_converter import IsinConverter

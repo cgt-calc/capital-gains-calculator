@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from colorama import Fore
 
+from . import core
 from .args_parser import (
     create_parser,
     parse_arguments,
@@ -16,16 +17,13 @@ from .args_parser import (
     reject_schwab_file_and_dir,
     resolve_reporting_period,
 )
-from .currency_converter import CurrencyConverter
-from .current_price_fetcher import CurrentPriceFetcher
 from .exceptions import CgtError, TransactionDumpError
-from .isin_converter import IsinConverter
 from .logging import setup_logging, style_text
+from .model import DatePeriod
 from .parsers.broker_registry import BrokerRegistry
 from .render_pdf import render_pdf
-from .render_text import render_text
-from .share_prices import SharePrices
-from .spin_off_handler import SpinOffHandler
+from .render_text import render_first_pass, render_text
+from .request import CalculationRequest
 from .transaction_dumper import dump_transactions
 from .version import get_version
 
@@ -120,55 +118,47 @@ def _save_transaction_dump(
     )
 
 
-def calculate_cgt(args: argparse.Namespace) -> None:
-    """Perform all the computations."""
-
-    # Imported here because cgt_calc.main re-exports the entry points below,
-    # so a module-level import either way round would be circular.
-    from .main import CapitalGainsCalculator  # noqa: PLC0415
-
-    isin_translation_file = args.isin_translation_file
-
-    # Read data from input files
-    isin_converter = IsinConverter(isin_translation_file)
-    broker_transactions = BrokerRegistry.load_all_transactions(args, isin_converter)
-
-    if args.dump_transactions is not None:
-        _save_transaction_dump(args, broker_transactions)
-
-    currency_converter = CurrencyConverter.create(args.exchange_rates_file)
-    share_prices = SharePrices(args.prices_file)
-    price_fetcher = CurrentPriceFetcher(
-        currency_converter, historical_prices_data=share_prices.closing_prices()
-    )
-    spin_off_handler = SpinOffHandler(args.spin_offs_file)
-
-    calculator = CapitalGainsCalculator(
-        args.year,
-        currency_converter,
-        isin_converter,
-        price_fetcher,
-        spin_off_handler,
-        share_prices,
-        args.interest_fund_tickers,
-        cgt_exempt_tickers=args.cgt_exempt_tickers,
+def request_from_args(args: argparse.Namespace) -> CalculationRequest:
+    """Turn the parsed arguments into the request the calculation takes."""
+    return CalculationRequest(
+        tax_year=args.year,
+        period=DatePeriod(args.period_from, args.period_to)
+        if args.period_from
+        else None,
+        inputs=tuple(args.inputs),
+        input_files={
+            option.name: path
+            for option in BrokerRegistry.input_options()
+            if (path := getattr(args, option.name))
+        },
+        prices_file=args.prices_file,
+        exchange_rates_file=args.exchange_rates_file,
+        isin_translation_file=args.isin_translation_file,
+        spin_offs_file=args.spin_offs_file,
+        interest_fund_tickers=tuple(args.interest_fund_tickers),
+        cgt_exempt_tickers=tuple(args.cgt_exempt_tickers),
+        non_uk_resident_periods=tuple(args.non_uk_resident_periods),
         balance_check=args.balance_check,
         autoconvert_currency=args.autoconvert_currency,
         calc_unrealized_gains=args.calc_unrealized_gains,
         gifts_to_spouse=args.gifts_to_spouse,
-        non_uk_resident_periods=args.non_uk_resident_periods,
-        period_start=args.period_from,
-        period_end=args.period_to,
     )
-    # First pass converts broker transactions to HMRC transactions,
-    # collapsing all transactions with the same type within the same day.
-    # It also converts prices to GBP, validates the data, plans share
-    # reorganisations, and records dividends, taxes on dividends and interest
-    # for the second pass to process.
-    # Second pass calculates capital gain tax for the given tax year.
-    report = calculator.calculate(broker_transactions)
-    # The report string is newline-terminated already; avoid a trailing
+
+
+def calculate_cgt(args: argparse.Namespace) -> None:
+    """Perform all the computations."""
+    request = request_from_args(args)
+    loaded = core.load(request)
+
+    if args.dump_transactions is not None:
+        _save_transaction_dump(args, loaded.transactions)
+
+    prepared = core.prepare(request, loaded)
+    # Printed before the second pass, so that a run that pass stops still
+    # shows it. Both strings are newline-terminated already; avoid a trailing
     # blank line so piped output stays stable under newline normalisation.
+    print(render_first_pass(prepared.totals, prepared.portfolio), end="")
+    report = core.calculate(prepared)
     print(render_text(report, args.income), end="")
 
     # Generate PDF report. The PDF is the record to file with a return, so it

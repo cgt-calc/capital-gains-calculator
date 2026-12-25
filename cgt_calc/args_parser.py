@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+from typing import TYPE_CHECKING
 
 import shtab
 
 from .args_validators import (
-    STDIN_PATH,
     DeprecatedAction,
     StoreOnceAction,
     VersionAction,
     date_periods_type,
     date_type,
+    existing_directory_type,
     existing_file_or_stdin_type,
     existing_file_type,
     existing_input_type,
@@ -30,10 +31,16 @@ from .const import (
     DEFAULT_REPORT_PATH,
     DEFAULT_SPIN_OFF_FILE,
     EARLIEST_TAX_YEAR,
+    STDIN_PATH,
 )
 from .dates import get_tax_year_end, get_tax_year_for_date, get_tax_year_start
 from .parsers.broker_registry import BrokerRegistry
 from .parsers.eri.raw import ERIRawParser
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from .parsers.base_parsers import InputOption
 
 
 def get_last_elapsed_tax_year() -> int:
@@ -42,6 +49,43 @@ def get_last_elapsed_tax_year() -> int:
     if now.date() >= dt.date(now.year, 4, 6):
         return now.year - 1
     return now.year - 2
+
+
+def _add_input_options(
+    group: argparse._ArgumentGroup, options: Iterable[InputOption]
+) -> None:
+    """Add an argument for each option that gives a parser's file or folder."""
+    for option in options:
+        path_type = (
+            existing_directory_type if option.folder else existing_file_or_stdin_type
+        )
+        if option.help is None:
+            group.add_argument(
+                option.flag,
+                *option.deprecated_flags,
+                action=DeprecatedAction,
+                type=path_type,
+                help=argparse.SUPPRESS,
+            )
+            continue
+        set_completer(
+            group.add_argument(
+                option.flag,
+                type=path_type,
+                default=None,
+                metavar="DIR" if option.folder else "PATH",
+                help=option.help,
+            ),
+            shtab.DIRECTORY if option.folder else shtab.FILE,
+        )
+        for deprecated_flag in option.deprecated_flags:
+            group.add_argument(
+                deprecated_flag,
+                action=DeprecatedAction,
+                dest=option.name,
+                type=path_type,
+                help=argparse.SUPPRESS,
+            )
 
 
 def create_parser() -> argparse.ArgumentParser:
@@ -120,11 +164,11 @@ Documentation: https://cgt-calc.uk/
         ),
         shtab.FILE,
     )
-    BrokerRegistry.register_all_arguments(broker_group)
+    _add_input_options(broker_group, BrokerRegistry.broker_options())
 
     # Additional Data Files
     data_group = parser.add_argument_group("Additional data files")
-    ERIRawParser.register_arguments(data_group)
+    _add_input_options(data_group, ERIRawParser.options())
     set_completer(
         data_group.add_argument(
             "--prices-file",

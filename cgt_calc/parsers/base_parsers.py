@@ -1,8 +1,7 @@
 """Base parser from which all brokers are derived."""
 
 from abc import ABC, abstractmethod
-import argparse
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 import csv
 import dataclasses
 import io
@@ -12,15 +11,7 @@ from pathlib import Path
 import sys
 from typing import TYPE_CHECKING, ClassVar, TextIO, override
 
-import shtab
-
-from cgt_calc.args_validators import (
-    STDIN_PATH,
-    DeprecatedAction,
-    existing_directory_type,
-    existing_file_or_stdin_type,
-    set_completer,
-)
+from cgt_calc.const import STDIN_PATH
 from cgt_calc.exceptions import (
     ParsingError,
     UnexpectedColumnCountError,
@@ -180,6 +171,23 @@ class PlainInput:
     text: str | None = None
 
 
+@dataclasses.dataclass(frozen=True)
+class InputOption:
+    """An option that gives a broker's file or folder."""
+
+    flag: str
+    # None for an option kept only so that old commands still work.
+    help: str | None
+    folder: bool = False
+    # Older spellings of the flag, which still work and are not listed.
+    deprecated_flags: tuple[str, ...] = ()
+
+    @property
+    def name(self) -> str:
+        """The option's key in `CalculationRequest.input_files`."""
+        return self.flag.removeprefix("--").replace("-", "_")
+
+
 class BaseParser(ABC):
     """Base parser from which all brokers are derived."""
 
@@ -191,13 +199,15 @@ class BaseParser(ABC):
 
     @classmethod
     @abstractmethod
-    def register_arguments(cls, arg_group: argparse._ArgumentGroup) -> None:
-        """Register argparse arguments for this broker."""
+    def options(cls) -> list[InputOption]:
+        """List the options that give this broker's files, as `--help` does."""
 
     @classmethod
     @abstractmethod
-    def load_from_args(cls, args: argparse.Namespace) -> list[BrokerTransaction]:
-        """Load broker data from parsed arguments."""
+    def load_inputs(
+        cls, input_files: Mapping[str, Path], plain_inputs: Sequence[PlainInput]
+    ) -> list[BrokerTransaction]:
+        """Load the files given by option, then the plain INPUTs of this broker."""
 
     @classmethod
     def recognise(cls, text: str, file_path: Path) -> list[str]:  # noqa: ARG003
@@ -211,10 +221,13 @@ class BaseParser(ABC):
         raise AssertionError(f"{cls.__name__} does not say which files are its own")
 
     @classmethod
-    def given_options(cls, args: argparse.Namespace) -> list[tuple[str, Path]]:
+    def given_options(cls, input_files: Mapping[str, Path]) -> list[tuple[str, Path]]:
         """List each of this broker's options the run gives, with its path."""
-        path = getattr(args, cls.full_arg.replace("-", "_"), None)
-        return [(f"--{cls.full_arg}", path)] if path else []
+        return [
+            (option.flag, input_files[option.name])
+            for option in cls.options()
+            if option.name in input_files
+        ]
 
     @classmethod
     def option_fills(cls, option: str, kind: str) -> bool:  # noqa: ARG003
@@ -225,14 +238,6 @@ class BaseParser(ABC):
     def takes_several(cls, kind: str) -> bool:  # noqa: ARG003
         """Say whether several `kind` files are read together as one account."""
         return False
-
-    @classmethod
-    def plain_inputs(cls, args: argparse.Namespace) -> list[PlainInput]:
-        """Return the plain INPUTs recognised as this broker's."""
-        plain: dict[type[BaseParser], list[PlainInput]] = getattr(
-            args, "plain_inputs", {}
-        )
-        return plain.get(cls, [])
 
 
 class BaseSingleFileParser[T: BrokerTransaction](BaseParser):
@@ -262,39 +267,30 @@ class BaseSingleFileParser[T: BrokerTransaction](BaseParser):
 
     @classmethod
     @override
-    def register_arguments(cls, arg_group: argparse._ArgumentGroup) -> None:
-        """Register argparse arguments for this broker."""
-        set_completer(
-            arg_group.add_argument(
+    def options(cls) -> list[InputOption]:
+        """List the option that gives this broker's file."""
+        return [
+            InputOption(
                 f"--{cls.full_arg}",
-                type=existing_file_or_stdin_type,
-                default=None,
-                metavar="PATH",
-                help=cls.argument_help
+                cls.argument_help
                 or f"{cls.pretty_name} transaction history in {cls.format_name} format",
-            ),
-            shtab.FILE,
-        )
-        for deprecated_flag in cls.deprecated_flags:
-            arg_group.add_argument(
-                deprecated_flag,
-                action=DeprecatedAction,
-                dest=cls.full_arg.replace("-", "_"),
-                type=existing_file_or_stdin_type,
-                help=argparse.SUPPRESS,
+                deprecated_flags=tuple(cls.deprecated_flags),
             )
+        ]
 
     @classmethod
     @override
-    def load_from_args(cls, args: argparse.Namespace) -> list[BrokerTransaction]:
-        """Load broker data from parsed arguments."""
-        file_path = getattr(args, cls.full_arg.replace("-", "_"))
+    def load_inputs(
+        cls, input_files: Mapping[str, Path], plain_inputs: Sequence[PlainInput]
+    ) -> list[BrokerTransaction]:
+        """Load the file given by option, then the plain INPUTs of this broker."""
+        file_path = input_files.get(cls.full_arg.replace("-", "_"))
         # list is invariant, so widen explicitly rather than return list[T].
         transactions: list[BrokerTransaction] = []
         if file_path:
             transactions += cls.load_from_file(file_path)
         # Recognition refuses a second file, and a file next to the option.
-        for plain in cls.plain_inputs(args):
+        for plain in plain_inputs:
             transactions += cls.load_plain(plain)
         return transactions
 
@@ -613,44 +609,35 @@ class BaseDirParser[T: BrokerTransaction](BaseSingleFileParser[T]):
 
     @classmethod
     @override
-    def register_arguments(cls, arg_group: argparse._ArgumentGroup) -> None:
-        """Register argparse arguments for this broker."""
-        set_completer(
-            arg_group.add_argument(
+    def options(cls) -> list[InputOption]:
+        """List the option that gives the folder with this broker's files."""
+        return [
+            InputOption(
                 f"--{cls.full_arg}",
-                type=existing_directory_type,
-                default=None,
-                metavar="DIR",
-                help=f"directory with {cls.pretty_name} reports "
-                f"in {cls.format_name} format",
-            ),
-            shtab.DIRECTORY,
-        )
-        for deprecated_flag in cls.deprecated_flags:
-            arg_group.add_argument(
-                deprecated_flag,
-                action=DeprecatedAction,
-                dest=cls.full_arg.replace("-", "_"),
-                type=existing_directory_type,
-                help=argparse.SUPPRESS,
+                f"directory with {cls.pretty_name} reports in {cls.format_name} format",
+                folder=True,
+                deprecated_flags=tuple(cls.deprecated_flags),
             )
+        ]
 
     @classmethod
     @override
-    def load_from_args(cls, args: argparse.Namespace) -> list[BrokerTransaction]:
-        """Load broker data from parsed arguments."""
-        dir_path = getattr(args, cls.full_arg.replace("-", "_"))
+    def load_inputs(
+        cls, input_files: Mapping[str, Path], plain_inputs: Sequence[PlainInput]
+    ) -> list[BrokerTransaction]:
+        """Load the folder given by option, then the plain INPUTs of this broker."""
+        dir_path = input_files.get(cls.full_arg.replace("-", "_"))
         # list is invariant, so widen explicitly rather than return list[T].
         transactions: list[BrokerTransaction] = []
         if dir_path:
             transactions += cls.load_from_dir(dir_path)
         # Recognition refuses plain INPUTs next to the option. Every plain
         # file of this broker is one account, as a directory is.
-        if plain := cls.plain_inputs(args):
+        if plain_inputs:
             transactions += cls.load_from_files(
-                [item.path for item in plain],
-                ", ".join(str(item.path) for item in plain),
-                kinds={item.path: item.kind for item in plain},
+                [item.path for item in plain_inputs],
+                ", ".join(str(item.path) for item in plain_inputs),
+                kinds={item.path: item.kind for item in plain_inputs},
             )
         return transactions
 

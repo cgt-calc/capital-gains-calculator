@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from cgt_calc.args_parser import create_parser, parse_arguments
-from cgt_calc.cli import main
+from cgt_calc.cli import main, request_from_args
 from cgt_calc.isin_converter import IsinConverter
 from cgt_calc.model import ActionType, BrokerTransaction
 from cgt_calc.parsers.broker_registry import BrokerRegistry
@@ -54,7 +54,9 @@ def _load(*argv: str | Path) -> list[BrokerTransaction]:
     """Parse the arguments as the CLI does and load every broker input."""
     parser = create_parser()
     args = parse_arguments(parser, ["--year", "2023", *map(str, argv)])
-    return BrokerRegistry.load_all_transactions(args, IsinConverter())
+    return BrokerRegistry.load_all_transactions(
+        request_from_args(args), IsinConverter()
+    )
 
 
 def _dump(transactions: list[BrokerTransaction]) -> list[dict[str, str]]:

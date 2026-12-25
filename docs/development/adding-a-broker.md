@@ -22,8 +22,10 @@ show file loading, transaction conversion and errors for unsupported rows.
 - Choose a shared base from
     [`base_parsers.py`](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/parsers/base_parsers.py):
     `BaseSingleFileParser` for one file, `StandardCSVParser` for a CSV with known columns, or
-    `BaseDirParser` for a directory of exports. Reuse its argument registration and loading
-    behaviour.
+    `BaseDirParser` for a directory of exports. Its `options()` builds the broker's option from
+    `arg_name`, `pretty_name` and `format_name`, and its `load_inputs()` reads what the option is
+    given. Override them only for a broker that needs more than one option. A parser does not use
+    `argparse`: the command line builds its arguments from `options()`.
 - Check transaction types, dates, identifiers, currencies, quantities, amounts and fees against the
     export. Use `Decimal` for monetary values and make the sign of purchases and sales explicit in
     your test expectations.

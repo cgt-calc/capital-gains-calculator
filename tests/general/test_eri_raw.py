@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from cgt_calc.args_parser import create_parser
+from cgt_calc.cli import request_from_args
 from cgt_calc.const import ERI_TAX_DATE_DELTA
 from cgt_calc.exceptions import ParsingError
 from cgt_calc.parsers.eri.raw import ERIRawParser
@@ -34,9 +35,11 @@ def test_eri_raw_file_option_adds_its_rows_to_the_bundled_ones(tmp_path: Path) -
     file_path.write_text(
         HEADER + f"{VALID_ISIN},01/02/2023,USD,1.23\n", encoding="utf8"
     )
-    args = create_parser().parse_args(["--eri-raw-file", str(file_path)])
+    args = create_parser().parse_args(
+        ["--year", "2023", "--eri-raw-file", str(file_path)]
+    )
 
-    transactions = ERIRawParser.load_from_args(args)
+    transactions = ERIRawParser.load_inputs(request_from_args(args).input_files, [])
 
     given = [t for t in transactions if t.source and t.source.file == file_path]
     assert [(t.isin, t.date, t.price) for t in given] == [
