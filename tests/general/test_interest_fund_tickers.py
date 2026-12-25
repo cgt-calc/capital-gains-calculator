@@ -14,14 +14,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.model import ActionType, Isin
+from cgt_calc.core.model import ActionType, Isin
 
 from .calc_test_data import GBP, transaction
 from .test_calc import create_calculator, get_report
 from .test_rename_spin_off import rename_row
 
 if TYPE_CHECKING:
-    from cgt_calc.model import BrokerTransaction
+    from cgt_calc.core.model import BrokerTransaction
 
 # The bundled ISIN translation names this fund VAGP.
 FUND = Isin("IE00BG47KG48")
@@ -146,7 +146,7 @@ def test_income_an_interest_fund_ticker_matches(
     calculator = create_calculator(
         tax_year=2024, balance_check=False, interest_fund_tickers=[ticker]
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.main"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.calculator"):
         report = get_report(calculator, rows)
 
     assert report.total_foreign_interest == interest

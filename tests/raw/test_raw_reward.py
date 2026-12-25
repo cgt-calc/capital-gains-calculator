@@ -9,17 +9,17 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import CalculationError, ParsingError
-from cgt_calc.model import ActionType, RuleType
-from cgt_calc.parsers.raw import RawParser, RawTransaction
-from cgt_calc.render_text import render_first_pass, render_text
+from cgt_calc.cli.render_text import render_first_pass, render_text
+from cgt_calc.core.exceptions import CalculationError, ParsingError
+from cgt_calc.core.model import ActionType, RuleType
+from cgt_calc.core.parsers.raw import RawParser, RawTransaction
 from tests.general.test_calc import create_calculator, get_report
 from tests.utils import report_text
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from cgt_calc.model import CapitalGainsReport
+    from cgt_calc.core.model import CapitalGainsReport
 
 HEADER = ["date", "action", "symbol", "quantity", "price", "fees", "currency"]
 

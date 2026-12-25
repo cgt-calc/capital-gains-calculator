@@ -13,17 +13,17 @@ import sys
 
 import pytest
 
-from cgt_calc.const import STDIN_PATH
-from cgt_calc.exceptions import InvalidTransactionError, ParsingError
-from cgt_calc.logging import force_utf8_stdio
-from cgt_calc.model import (
+from cgt_calc.core.const import STDIN_PATH
+from cgt_calc.core.exceptions import InvalidTransactionError, ParsingError
+from cgt_calc.core.logging import force_utf8_stdio
+from cgt_calc.core.model import (
     ActionType,
     BrokerTransaction,
     CurrencyCode,
     TransactionSource,
 )
-from cgt_calc.parsers.raw import COLUMNS, RawParser
-from cgt_calc.transaction_dumper import DUMP_FIELDS
+from cgt_calc.core.parsers.raw import COLUMNS, RawParser
+from cgt_calc.core.transaction_dumper import DUMP_FIELDS
 from tests.general.test_calc import create_calculator, get_report
 from tests.utils import (
     assert_stdout_matches,

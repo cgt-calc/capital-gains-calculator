@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.args_parser import create_parser
 from cgt_calc.cli import calculate_cgt
-from cgt_calc.exceptions import (
+from cgt_calc.cli.args_parser import create_parser
+from cgt_calc.core.exceptions import (
     BundledPriceCurrencyError,
     ParsingError,
     SharePriceMissingError,
 )
-from cgt_calc.share_prices import SharePrices
+from cgt_calc.core.share_prices import SharePrices
 
 if TYPE_CHECKING:
     from pathlib import Path

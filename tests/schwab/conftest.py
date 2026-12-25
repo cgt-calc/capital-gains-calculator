@@ -2,7 +2,7 @@
 
 import pytest
 
-from cgt_calc.parsers.schwab import AwardPrices, SchwabParser
+from cgt_calc.core.parsers.schwab import AwardPrices, SchwabParser
 
 
 @pytest.fixture(autouse=True)

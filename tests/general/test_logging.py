@@ -4,18 +4,17 @@ from __future__ import annotations
 
 import io
 import logging
+from pathlib import Path
 import subprocess
 import sys
 from typing import TYPE_CHECKING, TextIO, cast
 
 import colorama
 
-from cgt_calc.logging import ColourMessageFormatter, ConsoleUI, force_utf8_stdio
+from cgt_calc.core.logging import ColourMessageFormatter, ConsoleUI, force_utf8_stdio
 from tests.utils import stderr_alerts
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     import pytest
 
 
@@ -164,10 +163,10 @@ def test_force_utf8_stdio_keeps_stderr_able_to_print_any_name(
 
 
 def test_run_as_a_module_its_own_errors_are_still_shown(tmp_path: Path) -> None:
-    """`python -m cgt_calc.cli` logs as `__main__`, and that is cgt-calc's own.
+    """`python -m cgt_calc.cli` prints its own error line and exits with 1.
 
-    Other libraries' records are left out, so a filter that knew only the
-    `cgt_calc` package would drop this run's error line too.
+    Other libraries' records are left out, so the filter must know this run's
+    logger as cgt-calc's own.
     """
     raw = tmp_path / "raw.csv"
     raw.write_text(
@@ -199,3 +198,32 @@ def test_run_as_a_module_its_own_errors_are_still_shown(tmp_path: Path) -> None:
     alerts = stderr_alerts(result.stderr)
     assert len(alerts) == 1, result.stderr
     assert alerts[0].endswith(", row 2: Unknown action: SWAP"), result.stderr
+
+
+def test_a_file_beside_the_package_is_shown_by_its_short_path() -> None:
+    """The progress line leaves out the folder that holds the package.
+
+    So a file in a checkout reads the same whether it was given by its short
+    or its full path, with forward slashes on every platform.
+    """
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "cgt_calc.main",
+            "--year",
+            "2022",
+            "--raw-file",
+            str(Path("tests/raw/data/test_data.csv").resolve()),
+            "--no-balance-check",
+            "--no-report",
+            "--exchange-rates-file",
+            "tests/exchange_rates_data.csv",
+        ],
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Parsing tests/raw/data/test_data.csv..." in result.stderr.splitlines()

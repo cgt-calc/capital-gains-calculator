@@ -34,9 +34,9 @@ from typing import TYPE_CHECKING
 import pdfplumber
 import pytest
 
-from cgt_calc.model import ActionType, Isin
-from cgt_calc.parsers.eri.model import ERITransaction
-from cgt_calc.render_pdf import render_pdf
+from cgt_calc.core.model import ActionType, Isin
+from cgt_calc.core.parsers.eri.model import ERITransaction
+from cgt_calc.core.render_pdf import render_pdf
 from tests.schwab.test_schwab_options import _report as schwab_report
 from tests.utils import pdf_text
 
@@ -54,7 +54,7 @@ from .test_stock_splits import EVENT_DAY, POOL_DAY, paired_split, trade
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cgt_calc.model import CapitalGainsReport
+    from cgt_calc.core.model import CapitalGainsReport
 
 GOLDEN_DIR = Path(__file__).parent / "data" / "report_text"
 REGENERATE = "uv run python -m tests.general.test_render_pdf_golden"

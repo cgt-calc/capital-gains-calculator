@@ -12,7 +12,7 @@ import tarfile
 
 import pytest
 
-from cgt_calc.args_parser import create_parser
+from cgt_calc.cli.args_parser import create_parser
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # The project files that decide which version a build gets.

@@ -104,26 +104,39 @@ The calculation has two passes:
 
 `broker files → parsers → BrokerTransaction → ingestion → matching → CapitalGainsReport → renderers`
 
-- `cgt_calc/parsers/` reads broker exports and converts their rows into `BrokerTransaction` values.
-    Keep broker-specific columns and normalisation here, and keep tax matching outside the parsers.
-- `cgt_calc/ingestion.py` validates transactions and runs the first pass. It records dividends and
-    interest for `income.py` to process, and delegates share-reorganisation planning to
+`cgt_calc/core/` holds the calculation, which another program can run without the command line:
+
+- `parsers/` reads broker exports and converts their rows into `BrokerTransaction` values. Keep
+    broker-specific columns and normalisation here, and keep tax matching outside the parsers.
+- `ingestion.py` validates transactions and runs the first pass. It records dividends and interest
+    for `income.py` to process, and delegates share-reorganisation planning to
     `stock_split_planning.py`.
-- `cgt_calc/calculator_state.py` holds `PreparedHistory`, which the first pass fills and the second
-    pass only reads, and `RunState`, which the second pass builds and which is reset at the start of
-    every calculation.
-- `cgt_calc/matching.py` runs the second pass, applying the same-day, bed-and-breakfast and Section
-    104 matching rules.
-- `cgt_calc/model.py` defines shared values and the report model. `render_text.py` and
-    `render_pdf.py` format that report without calculating it.
-- `cgt_calc/main.py` connects the stages behind `CapitalGainsCalculator`, whose `calculate()` runs
-    the two passes in order.
-- `cgt_calc/request.py` defines `CalculationRequest`: the files, tax year and choices of one
-    calculation, with the checks they must pass. `cgt_calc/core.py` runs a request without a command
-    line: `load()` reads the exports, `prepare()` runs the first pass and `calculate()` the second.
-- `cgt_calc/cli.py` handles command-line input and output, and is where `main`, `init` and
+- `calculator_state.py` holds `PreparedHistory`, which the first pass fills and the second pass only
+    reads, and `RunState`, which the second pass builds and which is reset at the start of every
+    calculation.
+- `matching.py` runs the second pass, applying the same-day, bed-and-breakfast and Section 104
+    matching rules.
+- `model.py` defines shared values and the report model. `render_pdf.py` formats that report without
+    calculating it.
+- `calculator.py` connects the stages behind `CapitalGainsCalculator`, whose `calculate()` runs the
+    two passes in order.
+- `request.py` defines `CalculationRequest`: the files, tax year and choices of one calculation,
+    with the checks they must pass.
+- `__init__.py` runs a request: `load()` reads the exports, `prepare()` runs the first pass and
+    `calculate()` the second.
+
+`cgt_calc/cli/` holds the command line:
+
+- `__init__.py` handles command-line input and output, and is where `main`, `init` and
     `calculate_cgt` are imported from. It turns the parsed arguments into a `CalculationRequest`.
-    Nothing that `core.py` imports may use `argparse` or a command-line module; a test checks this.
+- `args_parser.py` and `args_validators.py` define the options and check their values.
+- `render_text.py` formats the report for the terminal and calculates the tax estimates shown there.
+- `__main__.py`, and `main.py` one folder up, only start it: `python -m cgt_calc.cli` and
+    `python -m cgt_calc.main`.
+
+The command line uses the core, never the reverse. Within `cgt_calc`, a core module may import only
+from `core/` and from `resources/`, the bundled data files, and nothing in the core may use
+`argparse`; a test checks this.
 
 Put a change in the module that owns its behaviour. Extract a new module only when one complete
 concern can move behind explicit inputs; do not split a file only to reduce its line count.

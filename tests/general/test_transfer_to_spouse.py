@@ -14,23 +14,23 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.currency_converter import CurrencyConverter
-from cgt_calc.current_price_fetcher import CurrentPriceFetcher
-from cgt_calc.exceptions import (
+from cgt_calc.cli.render_text import render_text
+from cgt_calc.core.calculator import CapitalGainsCalculator
+from cgt_calc.core.currency_converter import CurrencyConverter
+from cgt_calc.core.current_price_fetcher import CurrentPriceFetcher
+from cgt_calc.core.exceptions import (
     CalculationError,
     InvalidTransactionError,
     PriceMissingError,
     QuantityNotPositiveError,
     UnclassifiedGiftError,
 )
-from cgt_calc.isin_converter import IsinConverter
-from cgt_calc.main import CapitalGainsCalculator
-from cgt_calc.model import ActionType, BrokerTransaction, CurrencyCode, RuleType
-from cgt_calc.parsers.broker_registry import _transaction_sort_key
-from cgt_calc.parsers.raw import RawParser
-from cgt_calc.render_text import render_text
-from cgt_calc.share_prices import SharePrices
-from cgt_calc.spin_off_handler import SpinOffHandler
+from cgt_calc.core.isin_converter import IsinConverter
+from cgt_calc.core.model import ActionType, BrokerTransaction, CurrencyCode, RuleType
+from cgt_calc.core.parsers.broker_registry import _transaction_sort_key
+from cgt_calc.core.parsers.raw import RawParser
+from cgt_calc.core.share_prices import SharePrices
+from cgt_calc.core.spin_off_handler import SpinOffHandler
 from tests.utils import report_text
 
 from .calc_test_data import (
@@ -311,7 +311,7 @@ def test_transfer_to_spouse_warns_about_the_ignored_price(
     buy_day = dt.date(2024, 6, 1)
     transfer_day = dt.date(2024, 6, 10)
     calculator = create_calculator(tax_year=2024, balance_check=False)
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.ingestion"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.ingestion"):
         report = get_report(
             calculator,
             [

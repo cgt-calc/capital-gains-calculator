@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from decimal import Decimal
     from pathlib import Path
 
-    from cgt_calc.parsers.eri.model import ERITransaction
+    from cgt_calc.core.parsers.eri.model import ERITransaction
 
 
 def write_xlsx(path: Path, rows: list[list[object]]) -> Path:

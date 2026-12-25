@@ -6,7 +6,7 @@ import datetime as dt
 
 import pytest
 
-from cgt_calc.dates import get_tax_year_end, get_tax_year_start, is_date
+from cgt_calc.core.dates import get_tax_year_end, get_tax_year_start, is_date
 
 
 def test_is_date() -> None:

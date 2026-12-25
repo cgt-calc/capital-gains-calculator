@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.parsers.eri.importer.blackrock import BlackrockImporter
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.parsers.eri.importer.blackrock import BlackrockImporter
 from tests.eri_importers.helpers import check_transaction, write_xlsx
 
 if TYPE_CHECKING:

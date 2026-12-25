@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError, UnsupportedBrokerCurrencyError
-from cgt_calc.model import ActionType
-from cgt_calc.parsers.freetrade import COLUMNS, FreetradeColumn, FreetradeParser
+from cgt_calc.core.exceptions import ParsingError, UnsupportedBrokerCurrencyError
+from cgt_calc.core.model import ActionType
+from cgt_calc.core.parsers.freetrade import COLUMNS, FreetradeColumn, FreetradeParser
 from tests.utils import (
     assert_stdout_matches,
     build_cmd,
@@ -467,7 +467,7 @@ def test_read_freetrade_ignores_document_rows(
     )
     document_row = [values[column] for column in COLUMNS]
     path = _write_csv(tmp_path, COLUMNS, [_default_row(), document_row])
-    caplog.set_level(logging.DEBUG, logger="cgt_calc.parsers.freetrade")
+    caplog.set_level(logging.DEBUG, logger="cgt_calc.core.parsers.freetrade")
 
     transactions = FreetradeParser().load_from_file(path)
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import datetime as dt
 from decimal import Decimal
 
-from cgt_calc.model import ActionType
+from cgt_calc.core.model import ActionType
 
 from .calc_test_data import USD, transaction
 from .test_calc import create_calculator, get_report

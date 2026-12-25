@@ -23,8 +23,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import CgtError, ParsingError
-from cgt_calc.parsers.schwab import AwardPrices, SchwabParser
+from cgt_calc.core.exceptions import CgtError, ParsingError
+from cgt_calc.core.parsers.schwab import AwardPrices, SchwabParser
 from tests.schwab.helpers import load_via_cli
 from tests.utils import (
     assert_stdout_matches,
@@ -37,7 +37,7 @@ from tests.utils import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cgt_calc.parsers.schwab_equity_award_json import JsonRowType
+    from cgt_calc.core.parsers.schwab_equity_award_json import JsonRowType
 
 
 LAPSE_PRICING = Path("tests") / "schwab" / "data" / "lapse_pricing"

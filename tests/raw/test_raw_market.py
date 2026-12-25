@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.parsers.raw import COLUMNS
+from cgt_calc.core.parsers.raw import COLUMNS
 from tests.utils import build_cmd, run_cli, stderr_alerts
 
 if TYPE_CHECKING:

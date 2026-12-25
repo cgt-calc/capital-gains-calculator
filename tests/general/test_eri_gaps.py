@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 from dateutil.relativedelta import relativedelta
 import pytest
 
-from cgt_calc.dates import get_tax_year_for_date, get_tax_year_start
+from cgt_calc.core.dates import get_tax_year_for_date, get_tax_year_start
 from tests.utils import build_cmd
 
 if TYPE_CHECKING:

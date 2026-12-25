@@ -1,4 +1,4 @@
-"""Tests for the value types in cgt_calc.model."""
+"""Tests for the value types in cgt_calc.core.model."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from cgt_calc.exceptions import CalculationError, InvalidTransactionError
-from cgt_calc.model import (
+from cgt_calc.core.exceptions import CalculationError, InvalidTransactionError
+from cgt_calc.core.model import (
     ActionType,
     BrokerTransaction,
     CurrencyCode,

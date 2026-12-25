@@ -6,10 +6,10 @@ import csv
 import datetime as dt
 from importlib import resources
 
-from cgt_calc.const import LSE_MARKET, TICKER_RENAMES_RESOURCE, US_MARKET
-from cgt_calc.parsers.schwab_equity_award_json import SPLITS
+from cgt_calc.core.const import LSE_MARKET, TICKER_RENAMES_RESOURCE, US_MARKET
+from cgt_calc.core.parsers.schwab_equity_award_json import SPLITS
+from cgt_calc.core.ticker_renames import ticker_renames
 from cgt_calc.resources import RESOURCES_PACKAGE
-from cgt_calc.ticker_renames import ticker_renames
 
 
 def test_every_rename_is_unambiguous_and_sourced() -> None:

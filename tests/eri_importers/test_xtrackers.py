@@ -20,8 +20,8 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.parsers.eri.importer.xtrackers import XtrackersImporter
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.parsers.eri.importer.xtrackers import XtrackersImporter
 from tests.eri_importers.helpers import check_transaction
 
 if TYPE_CHECKING:
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     from pdfplumber.page import Page
 
-    from cgt_calc.parsers.eri.model import ERITransaction
+    from cgt_calc.core.parsers.eri.model import ERITransaction
 
 # Wide page so every cell stays on a single line and the drawn grid
 # is easy for pdfplumber to detect.

@@ -16,15 +16,20 @@ component_management:
     - component_id: core
       name: Core calculation
       paths:
-        - cgt_calc/*.py
+        - cgt_calc/core/*.py
     - component_id: parsers
       name: Broker parsers
       paths:
-        - cgt_calc/parsers/**
+        - cgt_calc/core/parsers/**
     - component_id: eri
       name: ERI importers
       paths:
-        - cgt_calc/parsers/eri/**
+        - cgt_calc/core/parsers/eri/**
+    - component_id: cli
+      name: Command line
+      paths:
+        - cgt_calc/*.py
+        - cgt_calc/cli/**
 
 coverage:
   status:

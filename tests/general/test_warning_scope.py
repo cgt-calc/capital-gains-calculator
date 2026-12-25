@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.currency_converter import CurrencyConverter
-from cgt_calc.current_price_fetcher import CurrentPriceFetcher
-from cgt_calc.isin_converter import IsinConverter
-from cgt_calc.main import CapitalGainsCalculator
-from cgt_calc.model import CurrencyCode
-from cgt_calc.share_prices import SharePrices
-from cgt_calc.spin_off_handler import SpinOffHandler
+from cgt_calc.core.calculator import CapitalGainsCalculator
+from cgt_calc.core.currency_converter import CurrencyConverter
+from cgt_calc.core.current_price_fetcher import CurrentPriceFetcher
+from cgt_calc.core.isin_converter import IsinConverter
+from cgt_calc.core.model import CurrencyCode
+from cgt_calc.core.share_prices import SharePrices
+from cgt_calc.core.spin_off_handler import SpinOffHandler
 
 from .calc_test_data import (
     buy_transaction,
@@ -25,7 +25,7 @@ from .calc_test_data import (
 )
 
 if TYPE_CHECKING:
-    from cgt_calc.model import BrokerTransaction
+    from cgt_calc.core.model import BrokerTransaction
 
 # The tax year under test, plus one date inside it and one in an earlier year,
 # so that a transaction can be placed inside or outside the reported year.
@@ -78,7 +78,7 @@ def test_treaty_mismatch_warning_scoped_to_tax_year(
     transactions = _dividend_with_unexpected_withholding(date)
     calculator = _calculator(transactions)
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.income"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.income"):
         calculator.prepare_history(transactions)
         calculator.calculate_capital_gain()
 
@@ -101,7 +101,7 @@ def test_bed_and_breakfast_in_tax_year_is_logged_at_info(
     ]
     calculator = _calculator(transactions)
 
-    with caplog.at_level(logging.INFO, logger="cgt_calc.matching"):
+    with caplog.at_level(logging.INFO, logger="cgt_calc.core.matching"):
         calculator.prepare_history(transactions)
         calculator.calculate_capital_gain()
 
@@ -126,7 +126,7 @@ def test_bed_and_breakfast_outside_tax_year_is_logged_at_debug(
     ]
     calculator = _calculator(transactions)
 
-    with caplog.at_level(logging.DEBUG, logger="cgt_calc.matching"):
+    with caplog.at_level(logging.DEBUG, logger="cgt_calc.core.matching"):
         calculator.prepare_history(transactions)
         calculator.calculate_capital_gain()
 

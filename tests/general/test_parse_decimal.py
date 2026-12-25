@@ -3,7 +3,7 @@
 "NaN" and "Infinity" parse as decimals, so a corrupt export used to reach the
 calculation and fail there as a bare decimal exception naming neither the file
 nor the row. Each parser's own helper now routes through
-`cgt_calc.util.parse_decimal`, which refuses them where the column is known.
+`cgt_calc.core.util.parse_decimal`, which refuses them where the column is known.
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.parsers import (
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.parsers import (
     freetrade,
     interactive_brokers,
     mssb,
@@ -25,8 +25,8 @@ from cgt_calc.parsers import (
     trading212,
     vanguard,
 )
-from cgt_calc.parsers.sharesight import SharesightParser, TradeColumn
-from cgt_calc.util import parse_decimal
+from cgt_calc.core.parsers.sharesight import SharesightParser, TradeColumn
+from cgt_calc.core.util import parse_decimal
 
 if TYPE_CHECKING:
     from collections.abc import Callable

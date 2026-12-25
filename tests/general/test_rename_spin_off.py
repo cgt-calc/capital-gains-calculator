@@ -20,16 +20,16 @@ import itertools
 import pandas as pd
 import pytest
 
-from cgt_calc.const import RENAME_DESCRIPTION_PREFIX
-from cgt_calc.currency_converter import CurrencyConverter
-from cgt_calc.current_price_fetcher import CurrentPriceFetcher
-from cgt_calc.exceptions import CalculationError
-from cgt_calc.isin_converter import IsinConverter
-from cgt_calc.main import CapitalGainsCalculator
-from cgt_calc.model import ActionType, BrokerTransaction, CapitalGainsReport
-from cgt_calc.share_prices import SharePrices
-from cgt_calc.spin_off_handler import SpinOffHandler
-from cgt_calc.util import round_decimal
+from cgt_calc.core.calculator import CapitalGainsCalculator
+from cgt_calc.core.const import RENAME_DESCRIPTION_PREFIX
+from cgt_calc.core.currency_converter import CurrencyConverter
+from cgt_calc.core.current_price_fetcher import CurrentPriceFetcher
+from cgt_calc.core.exceptions import CalculationError
+from cgt_calc.core.isin_converter import IsinConverter
+from cgt_calc.core.model import ActionType, BrokerTransaction, CapitalGainsReport
+from cgt_calc.core.share_prices import SharePrices
+from cgt_calc.core.spin_off_handler import SpinOffHandler
+from cgt_calc.core.util import round_decimal
 
 from .calc_test_data import GBP, transaction, transfer_to_spouse_transaction
 from .test_calc import _gbp_fee, get_report

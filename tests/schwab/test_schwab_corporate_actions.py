@@ -8,8 +8,8 @@ calculated prices.
 from decimal import Decimal
 from pathlib import Path
 
-from cgt_calc.model import ActionType
-from cgt_calc.parsers.schwab import SchwabParser
+from cgt_calc.core.model import ActionType
+from cgt_calc.core.parsers.schwab import SchwabParser
 
 
 class TestCorporateActionPairing:

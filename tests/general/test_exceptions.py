@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-import cgt_calc.exceptions
-from cgt_calc.exceptions import (
+import cgt_calc.core.exceptions
+from cgt_calc.core.exceptions import (
     AmountMissingError,
     BundledPriceCurrencyError,
     CalculatedAmountDiscrepancyError,
@@ -38,7 +38,7 @@ from cgt_calc.exceptions import (
     UnexpectedRowCountError,
     UnsupportedBrokerCurrencyError,
 )
-from cgt_calc.model import ActionType, BrokerTransaction, CurrencyCode
+from cgt_calc.core.model import ActionType, BrokerTransaction, CurrencyCode
 
 DATE = dt.date(2023, 1, 1)
 
@@ -232,7 +232,7 @@ def test_every_exception_has_a_context_case() -> None:
 
     module_classes = {
         obj
-        for obj in vars(cgt_calc.exceptions).values()
+        for obj in vars(cgt_calc.core.exceptions).values()
         if isinstance(obj, type) and issubclass(obj, CgtError)
     }
 

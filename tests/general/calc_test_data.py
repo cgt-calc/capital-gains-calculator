@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from cgt_calc.model import (
+from cgt_calc.core.model import (
     ActionType,
     BrokerTransaction,
     CalculationEntry,
@@ -15,7 +15,7 @@ from cgt_calc.model import (
     Isin,
     RuleType,
 )
-from cgt_calc.util import round_decimal
+from cgt_calc.core.util import round_decimal
 
 USD = CurrencyCode("USD")
 GBP = CurrencyCode("GBP")

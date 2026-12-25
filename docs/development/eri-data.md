@@ -29,11 +29,9 @@ does not confirm that every report was imported. Review the resource changes wit
 with the provider's report.
 
 If a supported report is skipped, check its filename first. Rename the file to match the filename
-pattern in that provider's module under
-[`cgt_calc/parsers/eri/importer/`](https://github.com/cgt-calc/capital-gains-calculator/tree/main/cgt_calc/parsers/eri/importer),
-then run the script again. The script cannot read older Vanguard PDF reports, or an Invesco or
-Xtrackers report that is still skipped once its name matches the pattern; add their data manually as
-described below.
+pattern in that provider's module under `cgt_calc/core/parsers/eri/importer/`, then run the script
+again. The script cannot read older Vanguard PDF reports, or an Invesco or Xtrackers report that is
+still skipped once its name matches the pattern; add their data manually as described below.
 
 A recognised report can also stop the script with an error, such as **Cannot process ERI columns**
 when its column headings differ from the ones the importer reads. Nothing is imported from that file

@@ -18,13 +18,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.const import RENAME_DESCRIPTION_PREFIX
-from cgt_calc.exceptions import (
+from cgt_calc.core.const import RENAME_DESCRIPTION_PREFIX
+from cgt_calc.core.exceptions import (
     CalculationError,
     InvalidTransactionError,
     QuantityNotPositiveError,
 )
-from cgt_calc.model import (
+from cgt_calc.core.model import (
     ActionType,
     BrokerTransaction,
     CurrencyCode,
@@ -33,8 +33,8 @@ from cgt_calc.model import (
     RuleType,
     TransactionSource,
 )
-from cgt_calc.parsers.raw import COLUMNS, RAW_COLUMNS, RawTransaction
-from cgt_calc.stock_splits import (
+from cgt_calc.core.parsers.raw import COLUMNS, RAW_COLUMNS, RawTransaction
+from cgt_calc.core.stock_splits import (
     RATIO_SEARCH_BOUND,
     SplitMode,
     StockSplitEvent,
@@ -44,13 +44,13 @@ from cgt_calc.stock_splits import (
     scale_quantity,
     unscale_quantity,
 )
-from cgt_calc.util import round_decimal, strip_zeros
+from cgt_calc.core.util import round_decimal, strip_zeros
 
 from .calc_test_data import transaction
 from .test_calc import create_calculator, get_report
 
 if TYPE_CHECKING:
-    from cgt_calc.main import CapitalGainsCalculator
+    from cgt_calc.core.calculator import CapitalGainsCalculator
 
 GBP = CurrencyCode("GBP")
 

@@ -2,15 +2,14 @@
 
 Start with the [development setup](contributing.md#getting-started). A broker parser converts an
 export into `BrokerTransaction` values; tax matching belongs in the calculator, not the parser. The
-[Revolut parser](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/parsers/revolut.py)
+[Revolut parser](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/core/parsers/revolut.py)
 and its
 [tests](https://github.com/cgt-calc/capital-gains-calculator/blob/main/tests/revolut/test_revolut.py)
 show file loading, transaction conversion and errors for unsupported rows.
 
-1. Add a new parser class in
-    [`cgt_calc/parsers/`](https://github.com/cgt-calc/capital-gains-calculator/tree/main/cgt_calc/parsers)
+1. Add a new parser class in `cgt_calc/core/parsers/`
 2. Register it in
-    [`cgt_calc/parsers/broker_registry.py`](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/parsers/broker_registry.py)
+    [`cgt_calc/core/parsers/broker_registry.py`](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/core/parsers/broker_registry.py)
 3. Add tests in `tests/`
 4. Add a docs page under `docs/brokers/` and a nav entry in `zensical.toml`, and add the broker to
     the table in [Brokers](../brokers/index.md) and the list in the README. All three are sorted by
@@ -20,7 +19,7 @@ show file loading, transaction conversion and errors for unsupported rows.
 ## Parser checklist
 
 - Choose a shared base from
-    [`base_parsers.py`](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/parsers/base_parsers.py):
+    [`base_parsers.py`](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/core/parsers/base_parsers.py):
     `BaseSingleFileParser` for one file, `StandardCSVParser` for a CSV with known columns, or
     `BaseDirParser` for a directory of exports. Its `options()` builds the broker's option from
     `arg_name`, `pretty_name` and `format_name`, and its `load_inputs()` reads what the option is
@@ -40,7 +39,7 @@ show file loading, transaction conversion and errors for unsupported rows.
     per share, as on a purchase or sale. cgt-calc refuses the row if any of them holds a value other
     than zero; `None` and zero pass. The check reads these fields, not the export's cells. If the
     broker prints a share price on its split rows for information, leave it out of `price`, as the
-    [Schwab parser](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/parsers/schwab.py)
+    [Schwab parser](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/core/parsers/schwab.py)
     does by setting it to `None`. Give the split rows in your tests every cell the export fills, the
     price included, so that a test shows the parser leaves it out.
 - In the broker's documentation, explain how to download the export, which accounts and transactions

@@ -20,9 +20,9 @@ import zipfile
 from defusedxml import ElementTree as ET
 
 from cgt_calc import resources
-from cgt_calc.const import ERI_RESOURCE_FOLDER
-from cgt_calc.model import Isin
-from cgt_calc.parsers.eri.raw import ERIRawParser
+from cgt_calc.core.const import ERI_RESOURCE_FOLDER
+from cgt_calc.core.model import Isin
+from cgt_calc.core.parsers.eri.raw import ERIRawParser
 
 if TYPE_CHECKING:
     from collections.abc import Generator

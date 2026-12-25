@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import InvalidTransactionError, ParsingError
-from cgt_calc.model import ActionType
-from cgt_calc.parsers.sharesight import SharesightParser
+from cgt_calc.core.exceptions import InvalidTransactionError, ParsingError
+from cgt_calc.core.model import ActionType
+from cgt_calc.core.parsers.sharesight import SharesightParser
 
 if TYPE_CHECKING:
     from pathlib import Path

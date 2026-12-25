@@ -4,9 +4,9 @@ from decimal import Decimal
 
 import pytest
 
-from cgt_calc.ingestion import FirstPassTotals
-from cgt_calc.model import CurrencyCode
-from cgt_calc.render_text import render_first_pass
+from cgt_calc.cli.render_text import render_first_pass
+from cgt_calc.core.ingestion import FirstPassTotals
+from cgt_calc.core.model import CurrencyCode
 
 GBP = CurrencyCode("GBP")
 

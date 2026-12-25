@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Self
 import pytest
 
 from cgt_calc.cli import _save_transaction_dump
-from cgt_calc.exceptions import TransactionDumpError
-from cgt_calc.model import (
+from cgt_calc.core.exceptions import TransactionDumpError
+from cgt_calc.core.model import (
     ActionType,
     BrokerTransaction,
     CapitalAdjustment,
@@ -32,7 +32,7 @@ from cgt_calc.model import (
     TransactionSource,
     WrittenOptionTaxData,
 )
-from cgt_calc.transaction_dumper import DUMP_FIELDS, dump_transactions
+from cgt_calc.core.transaction_dumper import DUMP_FIELDS, dump_transactions
 from tests.utils import build_cmd, report_path
 
 if TYPE_CHECKING:

@@ -21,17 +21,17 @@ from typing import TYPE_CHECKING, TypedDict, Unpack
 
 import pytest
 
-from cgt_calc.exceptions import CalculationError, ParsingError
-from cgt_calc.model import ActionType, BrokerTransaction, CurrencyCode
-from cgt_calc.parsers.freetrade import FreetradeColumn
-from cgt_calc.parsers.trading212 import (
+from cgt_calc.core.exceptions import CalculationError, ParsingError
+from cgt_calc.core.model import ActionType, BrokerTransaction, CurrencyCode
+from cgt_calc.core.parsers.freetrade import FreetradeColumn
+from cgt_calc.core.parsers.trading212 import (
     SPLIT_CLOSE_ACTION,
     SPLIT_OPEN_ACTION,
     Trading212Column,
     Trading212Parser,
     Trading212Transaction,
 )
-from cgt_calc.stock_splits import StockSplitTransaction, UnresolvedRatio
+from cgt_calc.core.stock_splits import StockSplitTransaction, UnresolvedRatio
 from tests.freetrade.test_freetrade import NEW_COLUMNS, _default_new_row
 from tests.general.test_calc import create_calculator
 from tests.utils import (

@@ -16,19 +16,19 @@ from typing import IO, TextIO, cast
 
 import pytest
 
-from cgt_calc.args_parser import (
+from cgt_calc.cli import main
+from cgt_calc.cli.args_parser import (
     create_parser,
     reject_duplicate_stdin,
     resolve_reporting_period,
 )
-from cgt_calc.args_validators import (
+from cgt_calc.cli.args_validators import (
     existing_directory_type,
     existing_file_or_stdin_type,
     existing_file_type,
     optional_cache_file_type,
 )
-from cgt_calc.cli import main
-from cgt_calc.const import (
+from cgt_calc.core.const import (
     DEFAULT_EXCHANGE_RATES_FILE,
     DEFAULT_ISIN_TRANSLATION_FILE,
     DEFAULT_REPORT_PATH,
@@ -36,7 +36,7 @@ from cgt_calc.const import (
     EARLIEST_TAX_YEAR,
     STDIN_PATH,
 )
-from cgt_calc.model import DatePeriod
+from cgt_calc.core.model import DatePeriod
 
 ReturnType = TextIO | IO[bytes]
 DirIterator = Iterator[Path]
@@ -101,7 +101,7 @@ def test_version_is_resolved_lazily(monkeypatch: pytest.MonkeyPatch) -> None:
     def explode() -> str:
         raise AssertionError("version resolved without --version")
 
-    monkeypatch.setattr("cgt_calc.args_validators.get_version", explode)
+    monkeypatch.setattr("cgt_calc.cli.args_validators.get_version", explode)
 
     parser = create_parser()
     args = parser.parse_args([])
@@ -1018,7 +1018,7 @@ def test_resolve_period_defaults_year_when_absent(
     """--year defaults to the last tax year to have ended, and one ends on 5 April."""
     stopped = dt.datetime.combine(today, dt.time())
     monkeypatch.setattr(
-        "cgt_calc.args_parser.dt",
+        "cgt_calc.cli.args_parser.dt",
         SimpleNamespace(datetime=SimpleNamespace(now=lambda: stopped), date=dt.date),
     )
     parser = create_parser()

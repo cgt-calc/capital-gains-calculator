@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cgt_calc.args_parser import create_parser
 from cgt_calc.cli import request_from_args
-from cgt_calc.parsers.schwab import SchwabParser
+from cgt_calc.cli.args_parser import create_parser
+from cgt_calc.core.parsers.schwab import SchwabParser
 
 if TYPE_CHECKING:
-    from cgt_calc.model import BrokerTransaction
+    from cgt_calc.core.model import BrokerTransaction
 
 
 def load_via_cli(**flags: str) -> list[BrokerTransaction]:

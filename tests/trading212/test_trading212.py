@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.model import ActionType, BrokerTransaction
-from cgt_calc.parsers.trading212 import (
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.model import ActionType, BrokerTransaction
+from cgt_calc.core.parsers.trading212 import (
     Trading212Column,
     Trading212Parser,
     Trading212Transaction,
@@ -1138,7 +1138,7 @@ def test_read_trading212_transactions_foreign_fee_price_discrepancy(
 
     folder = _prepare_file(tmp_path, [HEADER_2024, _make_usd_fee_buy_row("17.50")])
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         Trading212Parser().load_from_dir(folder)
 
     assert (
@@ -1226,7 +1226,7 @@ def test_a_gap_the_printed_figures_allow_does_not_warn(
         tmp_path, [HEADER_2026, _make_trade_row(*figures, overrides)]
     )
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         Trading212Parser().load_from_dir(folder)
 
     assert not caplog.text
@@ -1318,7 +1318,7 @@ def test_a_total_out_by_more_than_the_figures_allow_warns(
         tmp_path, [HEADER_2026, _make_trade_row(*figures, overrides)]
     )
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         Trading212Parser().load_from_dir(folder)
 
     assert (
@@ -1356,7 +1356,7 @@ def test_read_trading212_transactions_unconvertible_fee_skips_price_check(
     ]
     folder = _prepare_file(tmp_path, rows)
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         Trading212Parser().load_from_dir(folder)
 
     assert not caplog.text
@@ -1779,7 +1779,7 @@ def test_tax_in_pounds_or_pence_is_left_in_the_amount_received(
     )
     folder = _prepare_file(tmp_path, [HEADER_2024, row])
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser().load_from_dir(folder)
 
     assert not caplog.text
@@ -1813,7 +1813,7 @@ def test_a_dividend_is_recorded_before_foreign_tax(
     row = _make_dividend_row("6.80", {Trading212Column.EXCHANGE_RATE: exchange_rate})
     folder = _prepare_file(tmp_path, [HEADER_2024, row])
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser().load_from_dir(folder)
 
     assert not caplog.text
@@ -1901,7 +1901,7 @@ def test_a_dividend_under_another_label_is_a_dividend(
         tmp_path, [HEADER_2024, _make_dividend_row("6.80", overrides)]
     )
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser().load_from_dir(folder)
 
     assert not caplog.text
@@ -1930,7 +1930,7 @@ def test_a_reversed_dividend_keeps_the_amount_received(
         _make_dividend_row("-6.80", reversal),
     ]
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser().load_from_dir(_prepare_file(tmp_path, rows))
 
     assert _dividend_and_tax(transactions) == [
@@ -1955,7 +1955,7 @@ def test_tax_on_fund_interest_is_left_in_the_amount_received(
     """
     row = _make_dividend_row("6.80", {Trading212Column.ACTION: "Dividend (Interest)"})
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser().load_from_dir(
             _prepare_file(tmp_path, [HEADER_2024, row])
         )
@@ -2078,7 +2078,7 @@ def test_foreign_tax_the_row_cannot_convert_leaves_the_amount_received(
     row = _make_dividend_row("6.80", overrides)
     folder = _prepare_file(tmp_path, [HEADER_2024, row])
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser().load_from_dir(folder)
 
     assert _dividend_and_tax(transactions) == [
@@ -2865,7 +2865,7 @@ def test_one_file_dir_does_not_warn(
             )
         },
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser.load_from_dir(folder)
 
     assert len(transactions) == 2
@@ -3361,7 +3361,7 @@ def test_restated_row_keeps_both_and_warns(
             ),
         },
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser.load_from_dir(folder)
 
     assert len(transactions) == 2
@@ -3444,7 +3444,7 @@ def test_two_exports_of_a_conversion_are_one_however_a_figure_is_printed(
     folder = _conversion_exports(
         tmp_path, {Trading212Column.CURRENCY_CONVERSION_FROM_AMOUNT: "50.0000000000"}
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser.load_from_dir(folder)
 
     assert len(transactions) == 3
@@ -3504,7 +3504,7 @@ def test_reused_id_across_buy_and_sell_does_not_warn(
     )
     folder = _prepare_files(tmp_path, {"a.csv": rows, "b.csv": rows})
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser.load_from_dir(folder)
 
     assert len(transactions) == 2
@@ -3530,7 +3530,7 @@ def test_a_buy_and_sell_sharing_an_id_may_be_in_different_files(
             ),
         },
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser.load_from_dir(folder)
 
     assert [transaction.action for transaction in transactions] == [
@@ -3554,7 +3554,7 @@ def test_one_file_holding_both_descriptions_does_not_warn(
             "b.csv": _export(_trade_row("2024-01-01 10:00:00", "X")),
         },
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser.load_from_dir(folder)
 
     assert len(transactions) == 2
@@ -3604,7 +3604,7 @@ def test_large_bucket_falls_back_to_timestamp_order_and_warns(
         tmp_path,
         {"a.csv": _anonymous_export(fractions), "b.csv": _identified_export(20)},
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser.load_from_dir(folder)
 
     assert len(transactions) == 40
@@ -3636,7 +3636,7 @@ def test_one_warning_names_every_approximated_source(
             "c.csv": _identified_export(20),
         },
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         Trading212Parser.load_from_dir(folder)
 
     approximated = [
@@ -3681,7 +3681,7 @@ def test_losing_fallback_source_still_warns(
             ),
         },
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         transactions = Trading212Parser.load_from_dir(folder)
 
     # b.csv supplies the anonymous rows, yet a.csv is what was approximated.
@@ -3705,7 +3705,7 @@ def test_candidate_limit_boundary(
             "b.csv": _identified_export(6),
         },
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         assert len(Trading212Parser.load_from_dir(at_limit)) == 12
     assert caplog.text == ""
 
@@ -3716,7 +3716,7 @@ def test_candidate_limit_boundary(
             "b.csv": _identified_export(7),
         },
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         assert len(Trading212Parser.load_from_dir(over_limit)) == 13
     assert "taken by timestamp alone" in caplog.text
 
@@ -3737,7 +3737,7 @@ def test_large_but_cheap_buckets_stay_exact(
             "b.csv": _anonymous_export(["100"]),
         },
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         assert len(Trading212Parser.load_from_dir(all_needed)) == 13
     assert caplog.text == ""
 
@@ -3748,7 +3748,7 @@ def test_large_but_cheap_buckets_stay_exact(
             "b.csv": _identified_export(99),
         },
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.trading212"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.trading212"):
         assert len(Trading212Parser.load_from_dir(one_needed)) == 100
     assert caplog.text == ""
 
@@ -3781,7 +3781,7 @@ _DETERMINISM_SCRIPT = """
 import sys
 from pathlib import Path
 
-from cgt_calc.parsers.trading212 import Trading212Parser
+from cgt_calc.core.parsers.trading212 import Trading212Parser
 
 for transaction in Trading212Parser.load_from_dir(Path(sys.argv[1])):
     print(
@@ -3850,7 +3850,7 @@ def test_empty_directory_warns_and_returns_nothing(
     folder = tmp_path / "inputs"
     folder.mkdir()
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.base_parsers"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.base_parsers"):
         transactions = Trading212Parser.load_from_dir(folder)
 
     assert transactions == []

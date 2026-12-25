@@ -18,14 +18,14 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.parsers.eri.importer.legal_and_general import LegalAndGeneralImporter
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.parsers.eri.importer.legal_and_general import LegalAndGeneralImporter
 from tests.eri_importers.helpers import check_transaction
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from cgt_calc.parsers.eri.model import ERITransaction
+    from cgt_calc.core.parsers.eri.model import ERITransaction
 
 # Wide page so every cell stays on a single line and the drawn grid
 # is easy for pdfplumber to detect.

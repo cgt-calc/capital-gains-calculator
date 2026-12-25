@@ -7,9 +7,9 @@ import re
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.model import ActionType, BrokerTransaction, CurrencyCode
-from cgt_calc.parsers.interactive_brokers import InteractiveBrokersParser
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.model import ActionType, BrokerTransaction, CurrencyCode
+from cgt_calc.core.parsers.interactive_brokers import InteractiveBrokersParser
 from tests.utils import (
     assert_stdout_matches,
     build_cmd,

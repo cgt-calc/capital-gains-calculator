@@ -11,11 +11,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.args_parser import create_parser
 from cgt_calc.cli import request_from_args
-from cgt_calc.const import ERI_TAX_DATE_DELTA
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.parsers.eri.raw import ERIRawParser
+from cgt_calc.cli.args_parser import create_parser
+from cgt_calc.core.const import ERI_TAX_DATE_DELTA
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.parsers.eri.raw import ERIRawParser
 from tests.utils import build_cmd, report_path, run_cli, stderr_alerts, summary_figure
 
 if TYPE_CHECKING:

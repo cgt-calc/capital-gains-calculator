@@ -24,13 +24,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.args_parser import create_parser, parse_arguments
 from cgt_calc.cli import main, request_from_args
-from cgt_calc.isin_converter import IsinConverter
-from cgt_calc.model import ActionType, BrokerTransaction
-from cgt_calc.parsers.broker_registry import BrokerRegistry
-from cgt_calc.parsers.raw import RawTransaction
-from cgt_calc.transaction_dumper import DUMP_FIELDS, dump_transactions
+from cgt_calc.cli.args_parser import create_parser, parse_arguments
+from cgt_calc.core.isin_converter import IsinConverter
+from cgt_calc.core.model import ActionType, BrokerTransaction
+from cgt_calc.core.parsers.broker_registry import BrokerRegistry
+from cgt_calc.core.parsers.raw import RawTransaction
+from cgt_calc.core.transaction_dumper import DUMP_FIELDS, dump_transactions
 from tests.hl.test_hl import _create_buy_pdf, _create_sell_pdf
 
 if TYPE_CHECKING:
