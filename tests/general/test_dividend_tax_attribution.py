@@ -8,15 +8,15 @@ import logging
 
 import pytest
 
-from cgt_calc.currency_converter import CurrencyConverter
-from cgt_calc.current_price_fetcher import CurrentPriceFetcher
-from cgt_calc.exceptions import CalculationError
-from cgt_calc.isin_converter import IsinConverter
-from cgt_calc.main import CapitalGainsCalculator
-from cgt_calc.model import ActionType, BrokerTransaction, CurrencyCode
-from cgt_calc.render_text import render_first_pass
-from cgt_calc.share_prices import SharePrices
-from cgt_calc.spin_off_handler import SpinOffHandler
+from cgt_calc.cli.render_text import render_first_pass
+from cgt_calc.core.calculator import CapitalGainsCalculator
+from cgt_calc.core.currency_converter import CurrencyConverter
+from cgt_calc.core.current_price_fetcher import CurrentPriceFetcher
+from cgt_calc.core.exceptions import CalculationError
+from cgt_calc.core.isin_converter import IsinConverter
+from cgt_calc.core.model import ActionType, BrokerTransaction, CurrencyCode
+from cgt_calc.core.share_prices import SharePrices
+from cgt_calc.core.spin_off_handler import SpinOffHandler
 
 from .calc_test_data import dividend_tax_transaction, dividend_transaction
 
@@ -108,7 +108,7 @@ def _unattributed_warnings(
     # once, and those records must not be counted again here.
     caplog.clear()
     calculator = _calculator(transactions, tax_year)
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.income"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.income"):
         calculator.calculate(transactions)
     return [
         record.message
@@ -816,7 +816,7 @@ def test_autoconvert_gbp_dividend_with_foreign_tax_reports_no_treaty(
     ]
 
     caplog.clear()
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.income"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.income"):
         reported = _reported(
             transactions,
             autoconvert_currency=True,

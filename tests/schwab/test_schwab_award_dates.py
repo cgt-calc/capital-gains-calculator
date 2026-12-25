@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.parsers.schwab_equity_award_json import (
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.parsers.schwab_equity_award_json import (
     JsonRowType,
     SchwabEquityAwardsParser,
 )
@@ -25,7 +25,7 @@ from cgt_calc.parsers.schwab_equity_award_json import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cgt_calc.parsers.schwab_equity_award_json import SchwabAwardTransaction
+    from cgt_calc.core.parsers.schwab_equity_award_json import SchwabAwardTransaction
 
 EQUITY_AWARD = Path("tests") / "schwab" / "data" / "equity_award"
 JSON_FIXTURE = EQUITY_AWARD / "nvda_synthetic.json"

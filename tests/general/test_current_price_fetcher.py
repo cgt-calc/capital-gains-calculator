@@ -16,11 +16,11 @@ import pytest
 from yfinance.exceptions import YFRateLimitError  # type: ignore[import-untyped]
 
 from cgt_calc.cli import main
-from cgt_calc.currency_converter import CurrencyConverter
-from cgt_calc.current_price_fetcher import CurrentPriceFetcher
-from cgt_calc.exceptions import CurrentPriceRequestError, MarketDataMissingError
-from cgt_calc.main import CapitalGainsCalculator
-from cgt_calc.model import CurrencyCode
+from cgt_calc.core.calculator import CapitalGainsCalculator
+from cgt_calc.core.currency_converter import CurrencyConverter
+from cgt_calc.core.current_price_fetcher import CurrentPriceFetcher
+from cgt_calc.core.exceptions import CurrentPriceRequestError, MarketDataMissingError
+from cgt_calc.core.model import CurrencyCode
 from tests.utils import run_cli, stderr_alerts, summary_figure
 
 if TYPE_CHECKING:

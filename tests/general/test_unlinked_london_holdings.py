@@ -16,14 +16,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.model import ActionType, Isin
+from cgt_calc.core.model import ActionType, Isin
 
 from .calc_test_data import GBP, transaction
 from .test_calc import create_calculator, get_report
 from .test_rename_spin_off import rename_row
 
 if TYPE_CHECKING:
-    from cgt_calc.model import BrokerTransaction
+    from cgt_calc.core.model import BrokerTransaction
 
 # The bundled ISIN translation names this fund VAGP.
 VAGP_FUND = Isin("IE00BG47KG48")
@@ -102,7 +102,7 @@ def test_a_rename_that_carries_the_report_leaves_the_holding_alone(
     calculator = create_calculator(tax_year=2024, balance_check=False)
     # The CLI records every fund its ERI data has a row for.
     calculator.isin_converter.isins_with_eri = {fund}
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.main"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.calculator"):
         report = get_report(calculator, rows)
 
     assert {

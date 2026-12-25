@@ -17,10 +17,10 @@ import sys
 
 import pytest
 
-from cgt_calc.exceptions import CgtError, ParsingError
-from cgt_calc.model import ActionType
-from cgt_calc.parsers.schwab import SchwabParser
-from cgt_calc.parsers.schwab_equity_award_json import SchwabAwardTransaction
+from cgt_calc.core.exceptions import CgtError, ParsingError
+from cgt_calc.core.model import ActionType
+from cgt_calc.core.parsers.schwab import SchwabParser
+from cgt_calc.core.parsers.schwab_equity_award_json import SchwabAwardTransaction
 from tests.schwab.helpers import load_via_cli
 
 EQUITY_AWARD = Path("tests") / "schwab" / "data" / "equity_award"

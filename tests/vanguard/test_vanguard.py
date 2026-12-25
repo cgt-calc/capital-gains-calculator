@@ -8,10 +8,10 @@ import re
 
 import pytest
 
-from cgt_calc.const import RENAME_DESCRIPTION_PREFIX
-from cgt_calc.exceptions import ParsingError, UnexpectedColumnCountError
-from cgt_calc.model import ActionType
-from cgt_calc.parsers.vanguard import VanguardParser, VanguardTransaction
+from cgt_calc.core.const import RENAME_DESCRIPTION_PREFIX
+from cgt_calc.core.exceptions import ParsingError, UnexpectedColumnCountError
+from cgt_calc.core.model import ActionType
+from cgt_calc.core.parsers.vanguard import VanguardParser, VanguardTransaction
 from tests.utils import (
     assert_stdout_matches,
     build_cmd,

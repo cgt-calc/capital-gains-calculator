@@ -20,18 +20,18 @@ from typing import TYPE_CHECKING, Protocol
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.parsers.hl import HargreavesLansdownParser
-from cgt_calc.parsers.interactive_brokers import InteractiveBrokersParser
-from cgt_calc.parsers.mssb import MSSBParser
-from cgt_calc.parsers.revolut import RevolutParser
-from cgt_calc.parsers.trading212 import Trading212Parser
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.parsers.hl import HargreavesLansdownParser
+from cgt_calc.core.parsers.interactive_brokers import InteractiveBrokersParser
+from cgt_calc.core.parsers.mssb import MSSBParser
+from cgt_calc.core.parsers.revolut import RevolutParser
+from cgt_calc.core.parsers.trading212 import Trading212Parser
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
-    from cgt_calc.model import BrokerTransaction
+    from cgt_calc.core.model import BrokerTransaction
 
 
 class _Load(Protocol):

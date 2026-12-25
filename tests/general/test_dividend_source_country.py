@@ -9,16 +9,22 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.currency_converter import CurrencyConverter
-from cgt_calc.current_price_fetcher import CurrentPriceFetcher
-from cgt_calc.isin_converter import IsinConverter
-from cgt_calc.main import CapitalGainsCalculator
-from cgt_calc.model import ActionType, BrokerTransaction, CurrencyCode, Isin, RuleType
-from cgt_calc.share_prices import SharePrices
-from cgt_calc.spin_off_handler import SpinOffHandler
+from cgt_calc.core.calculator import CapitalGainsCalculator
+from cgt_calc.core.currency_converter import CurrencyConverter
+from cgt_calc.core.current_price_fetcher import CurrentPriceFetcher
+from cgt_calc.core.isin_converter import IsinConverter
+from cgt_calc.core.model import (
+    ActionType,
+    BrokerTransaction,
+    CurrencyCode,
+    Isin,
+    RuleType,
+)
+from cgt_calc.core.share_prices import SharePrices
+from cgt_calc.core.spin_off_handler import SpinOffHandler
 
 if TYPE_CHECKING:
-    from cgt_calc.model import CapitalGainsReport
+    from cgt_calc.core.model import CapitalGainsReport
 
 TAX_YEAR = 2024
 DATE = dt.date(2024, 6, 3)
@@ -133,7 +139,7 @@ def test_no_treaty_when_the_source_country_cannot_be_determined(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Without an ISIN, GBP says nothing about where the income came from."""
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.income"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.income"):
         assert _treaty_country(_dividend_pair(CurrencyCode("GBP"), None)) is None
     assert (
         "The source country of the GBP dividend from FOO on 2024-06-03 is unknown, "
@@ -147,7 +153,7 @@ def test_no_treaty_when_none_is_on_file_for_the_country(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A German ISIN names a country, but only US and Polish treaties are known."""
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.income"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.income"):
         assert (
             _treaty_country(_dividend_pair(CurrencyCode("EUR"), Isin("DE0007164600")))
             is None
@@ -169,7 +175,7 @@ def test_no_treaty_when_withholding_does_not_match_the_treaty_rate(
     30% of the 100 dividend is 30.00 withheld, where the US rate of 15%
     expects 15.00.
     """
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.income"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.income"):
         assert (
             _treaty_country(
                 _dividend_pair(CurrencyCode("GBP"), US_ISIN, Decimal("0.30"))
@@ -192,7 +198,7 @@ def test_withholding_mismatch_names_the_rate_the_country_withholds(
     The warning compares with what is withheld: 19% of the 100 dividend is
     19.00, against the 30.00 taken.
     """
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.income"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.income"):
         assert (
             _treaty_country(_dividend_pair(CurrencyCode("PLN"), None, Decimal("0.30")))
             is None
@@ -237,7 +243,7 @@ def test_autoconverted_withholding_mismatch_names_its_currency(
     That is GBP when the dividend and its tax are in different currencies,
     either way round, and their own currency when they share one.
     """
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.income"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.income"):
         _report(
             _dividend_pair(currency, US_ISIN, withholding_rate, tax_currency),
             rate=Decimal(2),
@@ -259,7 +265,7 @@ def test_bond_fund_withholding_is_left_out_of_the_interest_tax(
     The 100 distribution counts as foreign interest. The 15.00 withheld from
     it is not interest tax, and the warning says so.
     """
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.income"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.income"):
         report = _report(
             _dividend_pair(CurrencyCode("USD"), US_ISIN), interest_fund_tickers=["FOO"]
         )

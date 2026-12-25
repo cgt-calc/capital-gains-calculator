@@ -30,7 +30,7 @@ with the provider's report.
 
 If a supported report is skipped, check its filename first. Rename the file to match the filename
 pattern in that provider's module under
-[`cgt_calc/parsers/eri/importer/`](https://github.com/cgt-calc/capital-gains-calculator/tree/main/cgt_calc/parsers/eri/importer),
+[`cgt_calc/core/parsers/eri/importer/`](https://github.com/cgt-calc/capital-gains-calculator/tree/main/cgt_calc/core/parsers/eri/importer),
 then run the script again. The script cannot read older Vanguard PDF reports, or an Invesco or
 Xtrackers report that is still skipped once its name matches the pattern; add their data manually as
 described below.

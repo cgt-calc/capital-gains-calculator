@@ -13,9 +13,9 @@ import pytest
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.model import ActionType
-from cgt_calc.parsers.hl import HargreavesLansdownParser
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.model import ActionType
+from cgt_calc.core.parsers.hl import HargreavesLansdownParser
 from tests.general.test_calc import REPORTING_ADVICE, _run_main
 from tests.utils import (
     assert_stdout_matches,

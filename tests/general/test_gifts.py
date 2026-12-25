@@ -16,17 +16,17 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import (
+from cgt_calc.cli.render_text import render_text
+from cgt_calc.core.exceptions import (
     CalculationError,
     InvalidTransactionError,
     PriceMissingError,
     QuantityNotPositiveError,
     UnclassifiedGiftError,
 )
-from cgt_calc.model import ActionType, BrokerTransaction, RuleType
-from cgt_calc.parsers.broker_registry import _transaction_sort_key
-from cgt_calc.parsers.raw import RawParser
-from cgt_calc.render_text import render_text
+from cgt_calc.core.model import ActionType, BrokerTransaction, RuleType
+from cgt_calc.core.parsers.broker_registry import _transaction_sort_key
+from cgt_calc.core.parsers.raw import RawParser
 from tests.utils import report_text
 
 from .calc_test_data import (

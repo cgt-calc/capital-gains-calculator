@@ -11,17 +11,17 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.args_parser import create_parser
 from cgt_calc.cli import request_from_args
-from cgt_calc.const import RENAME_DESCRIPTION_PREFIX
-from cgt_calc.isin_converter import IsinConverter
-from cgt_calc.model import ActionType, BrokerTransaction, CurrencyCode, Isin
-from cgt_calc.parsers.base_parsers import BaseParser, BaseSingleFileParser
-from cgt_calc.parsers.broker_registry import BrokerRegistry, _resolve_isins
-from cgt_calc.parsers.eri.raw import ERIRawParser
-from cgt_calc.parsers.raw import RawParser
-from cgt_calc.parsers.vanguard import VanguardTransaction
-from cgt_calc.request import CalculationRequest
+from cgt_calc.cli.args_parser import create_parser
+from cgt_calc.core.const import RENAME_DESCRIPTION_PREFIX
+from cgt_calc.core.isin_converter import IsinConverter
+from cgt_calc.core.model import ActionType, BrokerTransaction, CurrencyCode, Isin
+from cgt_calc.core.parsers.base_parsers import BaseParser, BaseSingleFileParser
+from cgt_calc.core.parsers.broker_registry import BrokerRegistry, _resolve_isins
+from cgt_calc.core.parsers.eri.raw import ERIRawParser
+from cgt_calc.core.parsers.raw import RawParser
+from cgt_calc.core.parsers.vanguard import VanguardTransaction
+from cgt_calc.core.request import CalculationRequest
 
 if TYPE_CHECKING:
     from pathlib import Path

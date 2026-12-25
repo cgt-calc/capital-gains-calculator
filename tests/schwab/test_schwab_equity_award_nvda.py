@@ -20,10 +20,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.model import ActionType, BrokerTransaction
-from cgt_calc.parsers import schwab_equity_award_json
-from cgt_calc.parsers.schwab_equity_award_json import (
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.model import ActionType, BrokerTransaction
+from cgt_calc.core.parsers import schwab_equity_award_json
+from cgt_calc.core.parsers.schwab_equity_award_json import (
     JsonRowType,
     SchwabAwardTransaction,
     split_multiplier,

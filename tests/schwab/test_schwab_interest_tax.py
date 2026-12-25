@@ -6,14 +6,14 @@ import datetime as dt
 from decimal import Decimal
 from pathlib import Path
 
-from cgt_calc.currency_converter import CurrencyConverter
-from cgt_calc.current_price_fetcher import CurrentPriceFetcher
-from cgt_calc.isin_converter import IsinConverter
-from cgt_calc.main import CapitalGainsCalculator
-from cgt_calc.model import ActionType, CurrencyCode
-from cgt_calc.parsers.schwab import SchwabParser
-from cgt_calc.share_prices import SharePrices
-from cgt_calc.spin_off_handler import SpinOffHandler
+from cgt_calc.core.calculator import CapitalGainsCalculator
+from cgt_calc.core.currency_converter import CurrencyConverter
+from cgt_calc.core.current_price_fetcher import CurrentPriceFetcher
+from cgt_calc.core.isin_converter import IsinConverter
+from cgt_calc.core.model import ActionType, CurrencyCode
+from cgt_calc.core.parsers.schwab import SchwabParser
+from cgt_calc.core.share_prices import SharePrices
+from cgt_calc.core.spin_off_handler import SpinOffHandler
 
 
 def test_schwab_interest_tax_without_symbol_is_account_level() -> None:

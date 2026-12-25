@@ -9,16 +9,20 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import CalculationError, InvalidTransactionError, ParsingError
-from cgt_calc.exchanges import expand_to_legs, fee_legs
-from cgt_calc.model import ActionType, BrokerTransaction, CurrencyCode
-from cgt_calc.parsers.raw import RawParser, RawTransaction
+from cgt_calc.core.exceptions import (
+    CalculationError,
+    InvalidTransactionError,
+    ParsingError,
+)
+from cgt_calc.core.exchanges import expand_to_legs, fee_legs
+from cgt_calc.core.model import ActionType, BrokerTransaction, CurrencyCode
+from cgt_calc.core.parsers.raw import RawParser, RawTransaction
 from tests.general.test_calc import create_calculator, get_report
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from cgt_calc.model import CapitalGainsReport
+    from cgt_calc.core.model import CapitalGainsReport
 
 HEADER = ["date", "action", "symbol", "quantity", "price", "fees", "currency"]
 # The fee columns a TRANSFER reads, without the other exchange columns.

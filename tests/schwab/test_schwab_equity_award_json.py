@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.model import ActionType
-from cgt_calc.parsers import schwab_equity_award_json
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.model import ActionType
+from cgt_calc.core.parsers import schwab_equity_award_json
 from tests.utils import (
     assert_stdout_matches,
     build_cmd,
@@ -27,7 +27,7 @@ from tests.utils import (
 )
 
 if TYPE_CHECKING:
-    from cgt_calc.parsers.schwab_equity_award_json import SchwabAwardTransaction
+    from cgt_calc.core.parsers.schwab_equity_award_json import SchwabAwardTransaction
 
 # ruff: noqa: SLF001 "Private member accessed"
 

@@ -15,7 +15,7 @@ from decimal import Decimal
 
 import pytest
 
-from cgt_calc.model import (
+from cgt_calc.core.model import (
     AcquisitionLog,
     ActionType,
     BrokerTransaction,

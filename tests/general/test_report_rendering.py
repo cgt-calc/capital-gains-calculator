@@ -29,16 +29,16 @@ import unicodedata
 import pdfplumber
 import pytest
 
-from cgt_calc.exceptions import CgtError
-from cgt_calc.model import ActionType
-from cgt_calc.render_pdf import render_pdf
+from cgt_calc.core.exceptions import CgtError
+from cgt_calc.core.model import ActionType
+from cgt_calc.core.render_pdf import render_pdf
 from tests.utils import build_cmd, pdf_text, report_text, run_cli, summary_figure
 
 from .calc_test_data import GBP, transaction
 from .test_calc import create_calculator, get_report
 
 if TYPE_CHECKING:
-    from cgt_calc.model import CapitalGainsReport
+    from cgt_calc.core.model import CapitalGainsReport
 
 PENNY = Decimal("0.01")
 
@@ -71,7 +71,7 @@ ENTRY = re.compile(
 )
 TOTAL = re.compile(r"Total disposal proceeds £([\d,.]+)")
 
-# The verified character set, written out here apart from cgt_calc.render_pdf.
+# The verified character set, written out here apart from cgt_calc.core.render_pdf.
 VERIFIED_RANGES = [
     (0x0020, 0x007E),
     (0x00A0, 0x02FF),

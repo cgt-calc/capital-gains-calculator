@@ -10,29 +10,29 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from cgt_calc import resources
-from cgt_calc.const import DEFAULT_ISIN_TRANSLATION_FILE
-from cgt_calc.exceptions import (
+from cgt_calc.core.const import DEFAULT_ISIN_TRANSLATION_FILE
+from cgt_calc.core.exceptions import (
     CgtError,
     InvalidTransactionError,
     IsinMissingError,
     PriceMissingError,
 )
-from cgt_calc.parsers.eri.importer.blackrock import BlackrockImporter
-from cgt_calc.parsers.eri.importer.hsbc import HsbcImporter
-from cgt_calc.parsers.eri.importer.invesco import InvescoImporter
-from cgt_calc.parsers.eri.importer.jpmorgan import JpmorganImporter
-from cgt_calc.parsers.eri.importer.legal_and_general import LegalAndGeneralImporter
-from cgt_calc.parsers.eri.importer.spdr import SpdrImporter
-from cgt_calc.parsers.eri.importer.vanguard import VanguardImporter
-from cgt_calc.parsers.eri.importer.xtrackers import XtrackersImporter
-from cgt_calc.parsers.eri.raw import COLUMNS, RAW_DATE_FORMAT, ERIRawParser
-from cgt_calc.util import approx_equal, display_str
+from cgt_calc.core.parsers.eri.importer.blackrock import BlackrockImporter
+from cgt_calc.core.parsers.eri.importer.hsbc import HsbcImporter
+from cgt_calc.core.parsers.eri.importer.invesco import InvescoImporter
+from cgt_calc.core.parsers.eri.importer.jpmorgan import JpmorganImporter
+from cgt_calc.core.parsers.eri.importer.legal_and_general import LegalAndGeneralImporter
+from cgt_calc.core.parsers.eri.importer.spdr import SpdrImporter
+from cgt_calc.core.parsers.eri.importer.vanguard import VanguardImporter
+from cgt_calc.core.parsers.eri.importer.xtrackers import XtrackersImporter
+from cgt_calc.core.parsers.eri.raw import COLUMNS, RAW_DATE_FORMAT, ERIRawParser
+from cgt_calc.core.util import approx_equal, display_str
 
 if TYPE_CHECKING:
     import datetime as dt
 
-    from cgt_calc.parsers.eri.importer.model import ERIImporter
-    from cgt_calc.parsers.eri.model import ERITransaction
+    from cgt_calc.core.parsers.eri.importer.model import ERIImporter
+    from cgt_calc.core.parsers.eri.model import ERITransaction
 
 ERI_IMPORTERS: list[ERIImporter] = [
     BlackrockImporter(),

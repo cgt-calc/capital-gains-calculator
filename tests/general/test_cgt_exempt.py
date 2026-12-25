@@ -8,8 +8,8 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from cgt_calc.model import ActionType, RuleType
-from cgt_calc.render_text import render_text
+from cgt_calc.cli.render_text import render_text
+from cgt_calc.core.model import ActionType, RuleType
 from tests.utils import (
     build_cmd,
     pdf_text,
@@ -235,7 +235,7 @@ def test_unmatched_ticker_warning(caplog: pytest.LogCaptureFixture) -> None:
         balance_check=False,
         cgt_exempt_tickers=["MISSING", "T26"],
     )
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.main"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.calculator"):
         get_report(calc, transactions)
 
     warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]

@@ -11,10 +11,10 @@ import pytest
 if TYPE_CHECKING:
     from pathlib import Path
 
-from cgt_calc.exceptions import InvalidTransactionError
-from cgt_calc.model import CurrencyCode, Isin
-from cgt_calc.parsers.eri.importer.model import ERIImporter, ERIImporterOutput
-from cgt_calc.parsers.eri.model import ERITransaction
+from cgt_calc.core.exceptions import InvalidTransactionError
+from cgt_calc.core.model import CurrencyCode, Isin
+from cgt_calc.core.parsers.eri.importer.model import ERIImporter, ERIImporterOutput
+from cgt_calc.core.parsers.eri.model import ERITransaction
 from scripts import import_eri_reports
 
 

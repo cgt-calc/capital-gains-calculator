@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING, NamedTuple, TypedDict
 import pytest
 from reportlab.pdfgen.canvas import Canvas
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.parsers.eri.importer.jpmorgan import JpmorganImporter
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.parsers.eri.importer.jpmorgan import JpmorganImporter
 from tests.eri_importers.helpers import check_transaction
 
 if TYPE_CHECKING:

@@ -1,4 +1,4 @@
-"""Tests for cgt_calc.util helpers."""
+"""Tests for cgt_calc.core.util helpers."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from cgt_calc.util import approx_equal, exact_str
+from cgt_calc.core.util import approx_equal, exact_str
 
 
 @pytest.mark.parametrize(

@@ -17,8 +17,8 @@ import pytest
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.parsers.eri.importer.spdr import SpdrImporter
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.parsers.eri.importer.spdr import SpdrImporter
 from tests.eri_importers.helpers import check_transaction
 
 if TYPE_CHECKING:

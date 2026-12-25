@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import HmrcRateMissingError
+from cgt_calc.core.exceptions import HmrcRateMissingError
 from tests.utils import build_cmd
 
 if TYPE_CHECKING:

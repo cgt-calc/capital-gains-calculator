@@ -18,8 +18,8 @@ import subprocess
 
 import pytest
 
-from cgt_calc.exceptions import CgtError, ParsingError
-from cgt_calc.parsers.schwab import SchwabParser
+from cgt_calc.core.exceptions import CgtError, ParsingError
+from cgt_calc.core.parsers.schwab import SchwabParser
 from tests.schwab.helpers import load_via_cli
 from tests.utils import build_cmd
 

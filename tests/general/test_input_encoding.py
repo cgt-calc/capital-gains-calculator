@@ -9,25 +9,25 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.const import STDIN_PATH
-from cgt_calc.currency_converter import CurrencyConverter
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.isin_converter import IsinConverter
-from cgt_calc.logging import force_utf8_stdio
-from cgt_calc.parsers.hl import HargreavesLansdownParser
-from cgt_calc.parsers.raw import RawParser
-from cgt_calc.parsers.schwab import SchwabParser
-from cgt_calc.parsers.sharesight import SharesightParser
-from cgt_calc.parsers.vanguard import VanguardParser
-from cgt_calc.share_prices import SharePrices
-from cgt_calc.spin_off_handler import SpinOffHandler
+from cgt_calc.core.const import STDIN_PATH
+from cgt_calc.core.currency_converter import CurrencyConverter
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.isin_converter import IsinConverter
+from cgt_calc.core.logging import force_utf8_stdio
+from cgt_calc.core.parsers.hl import HargreavesLansdownParser
+from cgt_calc.core.parsers.raw import RawParser
+from cgt_calc.core.parsers.schwab import SchwabParser
+from cgt_calc.core.parsers.sharesight import SharesightParser
+from cgt_calc.core.parsers.vanguard import VanguardParser
+from cgt_calc.core.share_prices import SharePrices
+from cgt_calc.core.spin_off_handler import SpinOffHandler
 from tests.schwab.helpers import load_via_cli
 from tests.utils import tax_fields
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cgt_calc.model import BrokerTransaction
+    from cgt_calc.core.model import BrokerTransaction
 
 CSV_TEXT = "date,action,symbol\n2024-05-01,BUY,ACME\n"
 # With a byte-order mark, which is not valid UTF-8.

@@ -23,9 +23,11 @@ import pdfplumber
 import pytest
 import typst
 
-from cgt_calc import stock_split_planning
 from cgt_calc.cli import main
-from cgt_calc.const import (
+from cgt_calc.cli.render_text import render_text
+from cgt_calc.core import stock_split_planning
+from cgt_calc.core.calculator import CapitalGainsCalculator
+from cgt_calc.core.const import (
     BALANCE_CHECK_CONTEXT_ROWS,
     BASIC_RATE_LIMITS,
     CAPITAL_GAIN_ALLOWANCES,
@@ -36,9 +38,9 @@ from cgt_calc.const import (
     PRE_POOLING_REFUSED_ACTIONS,
     RENAME_DESCRIPTION_PREFIX,
 )
-from cgt_calc.currency_converter import CurrencyConverter
-from cgt_calc.current_price_fetcher import CurrentPriceFetcher
-from cgt_calc.exceptions import (
+from cgt_calc.core.currency_converter import CurrencyConverter
+from cgt_calc.core.current_price_fetcher import CurrentPriceFetcher
+from cgt_calc.core.exceptions import (
     AmountMissingError,
     CalculationError,
     InvalidTransactionError,
@@ -46,9 +48,8 @@ from cgt_calc.exceptions import (
     PriceMissingError,
     QuantityNotPositiveError,
 )
-from cgt_calc.isin_converter import IsinConverter
-from cgt_calc.main import CapitalGainsCalculator
-from cgt_calc.model import (
+from cgt_calc.core.isin_converter import IsinConverter
+from cgt_calc.core.model import (
     ActionType,
     BrokerTransaction,
     CapitalGainsReport,
@@ -59,19 +60,18 @@ from cgt_calc.model import (
     RuleType,
     TransactionSource,
 )
-from cgt_calc.parsers.broker_registry import _transaction_sort_key
-from cgt_calc.parsers.eri.model import ERITransaction
-from cgt_calc.parsers.vanguard import VanguardTransaction
-from cgt_calc.rename_planning import RENAME_DAY_UNSUPPORTED_ACTIONS
-from cgt_calc.render_text import render_text
-from cgt_calc.share_prices import SharePrices
-from cgt_calc.spin_off_handler import SpinOffHandler
-from cgt_calc.stock_splits import (
+from cgt_calc.core.parsers.broker_registry import _transaction_sort_key
+from cgt_calc.core.parsers.eri.model import ERITransaction
+from cgt_calc.core.parsers.vanguard import VanguardTransaction
+from cgt_calc.core.rename_planning import RENAME_DAY_UNSUPPORTED_ACTIONS
+from cgt_calc.core.share_prices import SharePrices
+from cgt_calc.core.spin_off_handler import SpinOffHandler
+from cgt_calc.core.stock_splits import (
     QUANTITY_DECREASING_ACTIONS,
     QUANTITY_INCREASING_ACTIONS,
     SplitTransformation,
 )
-from cgt_calc.util import round_decimal
+from cgt_calc.core.util import round_decimal
 from tests.utils import (
     assert_stdout_matches,
     build_cmd,
@@ -98,7 +98,7 @@ from .calc_test_data_2 import calc_basic_data_2
 if TYPE_CHECKING:
     import argparse
 
-    from cgt_calc.model import CalculationLog
+    from cgt_calc.core.model import CalculationLog
 
 
 # USD to GBP exchange rate used in tests (creates repeating decimals)
@@ -174,17 +174,27 @@ def create_calculator(
     )
 
 
-def test_main_prints_help_when_no_arguments() -> None:
-    """Ensure CLI prints help text when invoked without arguments."""
+@pytest.mark.parametrize("module", ["cli", "main"])
+def test_main_prints_help_when_no_arguments(module: str) -> None:
+    """Ensure CLI prints help text when invoked without arguments.
+
+    argparse names the program `cli.py` or `main.py` up to Python 3.13, and by
+    the whole command from 3.14.
+    """
     result = subprocess.run(
-        [sys.executable, "-m", "cgt_calc.main"],
+        [sys.executable, "-m", f"cgt_calc.{module}"],
         capture_output=True,
         encoding="utf-8",
         check=False,
     )
+    program = (
+        f"{Path(sys.executable).name} -m cgt_calc.{module}"
+        if sys.version_info >= (3, 14)
+        else f"{module}.py"
+    )
 
     assert result.returncode == 0
-    assert "usage:" in result.stdout
+    assert result.stdout.startswith(f"usage: {program} [")
     assert "Calculate UK capital gains" in result.stdout
     assert "--no-report" in result.stdout
 
@@ -4643,7 +4653,7 @@ def test_disposal_debug_log_keeps_fractional_quantity(
         ),
     ]
 
-    with caplog.at_level(logging.DEBUG, logger="cgt_calc.matching"):
+    with caplog.at_level(logging.DEBUG, logger="cgt_calc.core.matching"):
         get_report(create_calculator(tax_year=2024, balance_check=False), transactions)
 
     disposal_logs = [
@@ -6622,7 +6632,7 @@ def test_a_reinvested_dividend_row_is_ignored_with_a_warning(
     calculator = create_calculator(tax_year=2024, balance_check=False)
     row = _gbp_trade(dt.date(2024, 5, 1), ActionType.REINVEST_DIVIDENDS, "FOO", 1, 10)
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.ingestion"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.ingestion"):
         report = get_report(calculator, [row])
 
     assert report.total_dividends_amount() == 0

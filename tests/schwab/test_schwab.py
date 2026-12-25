@@ -9,9 +9,9 @@ from typing import cast
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError, SymbolMissingError
-from cgt_calc.model import ActionType, BrokerTransaction
-from cgt_calc.parsers.schwab import (
+from cgt_calc.core.exceptions import ParsingError, SymbolMissingError
+from cgt_calc.core.model import ActionType, BrokerTransaction
+from cgt_calc.core.parsers.schwab import (
     AwardPrices,
     SchwabParser,
     SchwabTransaction,

@@ -10,10 +10,14 @@ import sys
 
 import pytest
 
-from cgt_calc.const import DEFAULT_SPIN_OFF_FILE
-from cgt_calc.exceptions import CgtError, InteractiveInputRequiredError, ParsingError
-from cgt_calc.model import Position
-from cgt_calc.spin_off_handler import SpinOffHandler
+from cgt_calc.core.const import DEFAULT_SPIN_OFF_FILE
+from cgt_calc.core.exceptions import (
+    CgtError,
+    InteractiveInputRequiredError,
+    ParsingError,
+)
+from cgt_calc.core.model import Position
+from cgt_calc.core.spin_off_handler import SpinOffHandler
 
 SPIN_OFF_DATE = dt.date(2021, 5, 10)
 

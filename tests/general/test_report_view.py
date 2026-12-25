@@ -12,9 +12,9 @@ from decimal import Decimal
 
 import pytest
 
-from cgt_calc.const import UK_CURRENCY
-from cgt_calc.exceptions import CalculationError
-from cgt_calc.model import (
+from cgt_calc.core.const import UK_CURRENCY
+from cgt_calc.core.exceptions import CalculationError
+from cgt_calc.core.model import (
     CalculationEntry,
     CapitalGainsReport,
     CurrencyCode,
@@ -24,7 +24,7 @@ from cgt_calc.model import (
     SpinOff,
     TaxTreaty,
 )
-from cgt_calc.report_view import (
+from cgt_calc.core.report_view import (
     EventKind,
     EventView,
     IncomeEventView,

@@ -12,17 +12,17 @@ import subprocess
 
 import pytest
 
-from cgt_calc.const import US_MARKET
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.model import (
+from cgt_calc.core.const import US_MARKET
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.model import (
     ActionType,
     BrokerTransaction,
     CurrencyCode,
     Isin,
     TransactionSource,
 )
-from cgt_calc.parsers.raw import RawParser
-from cgt_calc.raw_replacements import resolve_raw_brokers
+from cgt_calc.core.parsers.raw import RawParser
+from cgt_calc.core.raw_replacements import resolve_raw_brokers
 from tests.general.test_calc import SHYG_FUND, _eri, create_calculator, get_report
 from tests.trading212.test_trading212_splits import _award_export, _award_vest
 from tests.utils import build_cmd, run_cli, stderr_alerts

@@ -13,13 +13,13 @@ from typing import NoReturn
 import pytest
 from requests import exceptions as requests_exceptions
 
-from cgt_calc.const import (
+from cgt_calc.core.const import (
     ISIN_TICKER_ALIASES,
     US_MARKET,
     US_SYMBOLS_OF_BUNDLED_TICKERS,
     RuntimeMode,
 )
-from cgt_calc.exceptions import (
+from cgt_calc.core.exceptions import (
     CgtError,
     ExternalApiError,
     InvalidTransactionError,
@@ -27,10 +27,10 @@ from cgt_calc.exceptions import (
     ParsingError,
     UnexpectedColumnCountError,
 )
-import cgt_calc.isin_converter
-from cgt_calc.isin_converter import IsinConverter
-from cgt_calc.model import ActionType, BrokerTransaction, CurrencyCode, Isin
-from cgt_calc.parsers.vanguard import VanguardTransaction
+import cgt_calc.core.isin_converter
+from cgt_calc.core.isin_converter import IsinConverter
+from cgt_calc.core.model import ActionType, BrokerTransaction, CurrencyCode, Isin
+from cgt_calc.core.parsers.vanguard import VanguardTransaction
 
 # Well-formed but unassigned, so it cannot be in the bundled translation data.
 UNKNOWN_ISIN = Isin("ZZ0000000008")
@@ -745,7 +745,7 @@ def test_translation_file_roundtrip(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Write looked-up mappings to the translation file and read them back."""
-    monkeypatch.setattr(cgt_calc.isin_converter, "CGT_MODE", RuntimeMode.PROD)
+    monkeypatch.setattr(cgt_calc.core.isin_converter, "CGT_MODE", RuntimeMode.PROD)
     translation_file = tmp_path / "isin_translation.csv"
 
     converter = IsinConverter(isin_translation_file=translation_file)
@@ -780,7 +780,7 @@ def test_a_translation_file_that_cannot_be_saved_is_reported(
     moved into its place, so a folder that cannot be written to stops the save
     even where the file itself could be written.
     """
-    monkeypatch.setattr(cgt_calc.isin_converter, "CGT_MODE", RuntimeMode.PROD)
+    monkeypatch.setattr(cgt_calc.core.isin_converter, "CGT_MODE", RuntimeMode.PROD)
     monkeypatch.chdir(tmp_path)
     translation_file = Path("out/isin_translation.csv")
     translation_file.parent.mkdir()
@@ -820,7 +820,7 @@ def test_translation_file_excludes_transaction_symbols(
     holding one listing of a security used to fail a later run holding the
     other.
     """
-    monkeypatch.setattr(cgt_calc.isin_converter, "CGT_MODE", RuntimeMode.PROD)
+    monkeypatch.setattr(cgt_calc.core.isin_converter, "CGT_MODE", RuntimeMode.PROD)
     translation_file = tmp_path / "isin_translation.csv"
 
     converter = IsinConverter(isin_translation_file=translation_file)
@@ -838,7 +838,7 @@ def test_live_lookup_refuses_a_ticker_another_isin_owns(
     The cache is read back alongside the bundled table, so writing the row
     would leave a file that fails the next run's construction.
     """
-    monkeypatch.setattr(cgt_calc.isin_converter, "CGT_MODE", RuntimeMode.PROD)
+    monkeypatch.setattr(cgt_calc.core.isin_converter, "CGT_MODE", RuntimeMode.PROD)
     translation_file = tmp_path / "isin_translation.csv"
     converter = IsinConverter(isin_translation_file=translation_file)
     monkeypatch.setattr(
@@ -861,7 +861,7 @@ def test_live_lookup_clash_with_a_row_of_the_file_names_no_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The looked-up ISIN has no row, and the file's ISIN is not a bundled one."""
-    monkeypatch.setattr(cgt_calc.isin_converter, "CGT_MODE", RuntimeMode.PROD)
+    monkeypatch.setattr(cgt_calc.core.isin_converter, "CGT_MODE", RuntimeMode.PROD)
     translation_file = tmp_path / "isin_translation.csv"
     translation_file.write_text(f"ISIN,symbol\n{ISIN_A},FOO\n")
     converter = IsinConverter(isin_translation_file=translation_file)
@@ -886,7 +886,7 @@ def test_live_lookup_refuses_an_empty_ticker_beside_a_real_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, empty: str | None
 ) -> None:
     """Refuse to cache a looked-up row that the next run would refuse to read."""
-    monkeypatch.setattr(cgt_calc.isin_converter, "CGT_MODE", RuntimeMode.PROD)
+    monkeypatch.setattr(cgt_calc.core.isin_converter, "CGT_MODE", RuntimeMode.PROD)
     translation_file = tmp_path / "isin_translation.csv"
     converter = IsinConverter(isin_translation_file=translation_file)
     answer: FigiData = [

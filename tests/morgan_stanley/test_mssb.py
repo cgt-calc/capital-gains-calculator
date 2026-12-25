@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import CgtError, ParsingError
-from cgt_calc.model import ActionType
-from cgt_calc.parsers.mssb import (
+from cgt_calc.core.exceptions import CgtError, ParsingError
+from cgt_calc.core.model import ActionType
+from cgt_calc.core.parsers.mssb import (
     COLUMNS_RELEASE,
     COLUMNS_WITHDRAWAL,
     RELEASES_REPORT_FILENAME,

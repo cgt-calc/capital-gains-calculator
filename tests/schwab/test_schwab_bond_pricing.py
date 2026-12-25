@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from cgt_calc.parsers.schwab import SchwabParser
-from cgt_calc.parsers.schwab_cusip_bonds import adjust_cusip_bond_price
+from cgt_calc.core.parsers.schwab import SchwabParser
+from cgt_calc.core.parsers.schwab_cusip_bonds import adjust_cusip_bond_price
 
 
 class TestBondPricing:

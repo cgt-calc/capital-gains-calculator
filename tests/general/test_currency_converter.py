@@ -27,21 +27,21 @@ from urllib3.exceptions import (
 )
 from urllib3.response import HTTPResponse
 
-from cgt_calc.const import SHIPPED_RATES_YEARS, RuntimeMode
-import cgt_calc.currency_converter
-from cgt_calc.currency_converter import (
+from cgt_calc.core.const import SHIPPED_RATES_YEARS, RuntimeMode
+import cgt_calc.core.currency_converter
+from cgt_calc.core.currency_converter import (
     CurrencyConverter,
     StrictTestCurrencyConverter,
     TestCurrencyConverter as RecordingCurrencyConverter,
 )
-from cgt_calc.exceptions import (
+from cgt_calc.core.exceptions import (
     CalculationError,
     CgtError,
     ExternalApiError,
     HmrcRateMissingError,
     ParsingError,
 )
-from cgt_calc.model import CurrencyCode, ForeignCurrencyAmount
+from cgt_calc.core.model import CurrencyCode, ForeignCurrencyAmount
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -327,15 +327,15 @@ PLN = CurrencyCode("PLN")
 
 def test_create_for_each_runtime_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     """Return the converter matching the runtime mode."""
-    monkeypatch.setattr(cgt_calc.currency_converter, "CGT_MODE", RuntimeMode.PROD)
+    monkeypatch.setattr(cgt_calc.core.currency_converter, "CGT_MODE", RuntimeMode.PROD)
     assert type(CurrencyConverter.create()) is CurrencyConverter
 
     monkeypatch.setattr(
-        cgt_calc.currency_converter, "CGT_MODE", RuntimeMode.TEST_STRICT
+        cgt_calc.core.currency_converter, "CGT_MODE", RuntimeMode.TEST_STRICT
     )
     assert type(CurrencyConverter.create()) is StrictTestCurrencyConverter
 
-    monkeypatch.setattr(cgt_calc.currency_converter, "CGT_MODE", RuntimeMode.TEST)
+    monkeypatch.setattr(cgt_calc.core.currency_converter, "CGT_MODE", RuntimeMode.TEST)
     assert type(CurrencyConverter.create()) is RecordingCurrencyConverter
 
 

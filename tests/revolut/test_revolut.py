@@ -10,9 +10,9 @@ import subprocess
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.model import ActionType
-from cgt_calc.parsers.revolut import COLUMNS, RevolutColumn, RevolutParser
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.model import ActionType
+from cgt_calc.core.parsers.revolut import COLUMNS, RevolutColumn, RevolutParser
 from tests.utils import (
     assert_stdout_matches,
     build_cmd,
@@ -250,7 +250,7 @@ def test_read_revolut_transactions_missing_header(
 ) -> None:
     """An export without a header row is read, under warning."""
     path = _write_csv(tmp_path, [_default_row()], header=None)
-    caplog.set_level(logging.WARNING, logger="cgt_calc.parsers.revolut")
+    caplog.set_level(logging.WARNING, logger="cgt_calc.core.parsers.revolut")
 
     transactions = RevolutParser().load_from_file(path)
 
@@ -415,7 +415,7 @@ def test_tax_corrections_nothing_cancels_are_each_named_in_a_warning(
         ],
     )
 
-    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.revolut"):
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.core.parsers.revolut"):
         RevolutParser().load_from_file(path)
 
     assert caplog.messages == [
@@ -441,7 +441,7 @@ def test_read_revolut_skips_internal_transfers(
         RevolutColumn.TOTAL_AMOUNT: "USD 0",
     }
     path = _write_csv(tmp_path, [_default_row(), _default_row(overrides)])
-    caplog.set_level(logging.DEBUG, logger="cgt_calc.parsers.revolut")
+    caplog.set_level(logging.DEBUG, logger="cgt_calc.core.parsers.revolut")
 
     transactions = RevolutParser().load_from_file(path)
 

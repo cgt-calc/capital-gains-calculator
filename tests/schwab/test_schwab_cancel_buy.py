@@ -24,9 +24,9 @@ from pathlib import Path
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.model import ActionType
-from cgt_calc.parsers.schwab import AwardPrices, SchwabParser, SchwabTransaction
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.model import ActionType
+from cgt_calc.core.parsers.schwab import AwardPrices, SchwabParser, SchwabTransaction
 
 
 class TestCancelBuyFiltering:

@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from cgt_calc.exceptions import ParsingError
-from cgt_calc.parsers.eri.importer.vanguard import VanguardImporter
+from cgt_calc.core.exceptions import ParsingError
+from cgt_calc.core.parsers.eri.importer.vanguard import VanguardImporter
 from tests.eri_importers.helpers import check_transaction, write_xlsx, write_xlsx_sheets
 
 if TYPE_CHECKING:

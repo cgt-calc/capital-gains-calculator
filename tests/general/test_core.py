@@ -16,24 +16,15 @@ import pytest
 from cgt_calc import core
 from cgt_calc.cli import main
 from cgt_calc.core import CalculationRequest
-from cgt_calc.exceptions import CgtError
-from cgt_calc.model import CurrencyCode, DatePeriod
-from cgt_calc.parsers.broker_registry import BrokerRegistry
-from cgt_calc.request import check_paths
+from cgt_calc.core.exceptions import CgtError
+from cgt_calc.core.model import CurrencyCode, DatePeriod
+from cgt_calc.core.parsers.broker_registry import BrokerRegistry
+from cgt_calc.core.request import check_paths
 
 if TYPE_CHECKING:
-    from cgt_calc.model import CapitalGainsReport
+    from cgt_calc.core.model import CapitalGainsReport
 
 REPOSITORY = Path(__file__).resolve().parents[2]
-# What only the command line may use.
-CLI_ONLY = {
-    "argparse",
-    "shtab",
-    "cgt_calc.args_parser",
-    "cgt_calc.args_validators",
-    "cgt_calc.cli",
-    "cgt_calc.render_text",
-}
 THIS_YEAR = dt.datetime.now().year
 RAW_HEADER = "date,action,symbol,quantity,price,fees,currency\n"
 PAID_IN = "2023-04-10,TRANSFER,,1,2000,0,GBP"
@@ -54,17 +45,8 @@ def _imported(module: str, source: Path) -> set[str]:
     `from package import name` may import a module, so it gives both names.
     """
     package = module if source.name == "__init__.py" else module.rpartition(".")[0]
-    tree = ast.parse(source.read_text(encoding="utf-8"))
-    for statement in tree.body:
-        if (
-            isinstance(statement, ast.If)
-            and ast.unparse(statement.test) == "__name__ == '__main__'"
-        ):
-            # Runs only when the module is started as a program. An `else`
-            # runs when it is imported, so that stays.
-            statement.body.clear()
     names = set()
-    for node in ast.walk(tree):
+    for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
             names |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom):
@@ -73,35 +55,56 @@ def _imported(module: str, source: Path) -> set[str]:
     return names
 
 
+def _outside_the_core(name: str) -> bool:
+    """Say whether the core must not import this name.
+
+    Within cgt_calc the core may use its own folder and the data files. Any
+    other module is refused, so a new one needs no entry here.
+    """
+    package, _, inside = name.partition(".")
+    if package == "cgt_calc":
+        return inside.partition(".")[0] not in {"", "core", "resources"}
+    return package in {"argparse", "shtab"}
+
+
 def test_the_core_reaches_no_command_line_module() -> None:
-    """Nothing the core imports, directly or not, belongs to the command line.
+    """Nothing a core module imports, directly or not, is outside the core.
 
     Read from the source rather than from what is loaded, because a library
     may load argparse itself.
     """
     imported: dict[str, set[str]] = {}
-    waiting = ["cgt_calc.core"]
+    # Every file, because the core itself does not import the ERI importers.
+    waiting = [
+        ".".join(path.relative_to(REPOSITORY).with_suffix("").parts).removesuffix(
+            ".__init__"
+        )
+        for path in (REPOSITORY / "cgt_calc" / "core").rglob("*.py")
+    ]
     while waiting:
         module = waiting.pop()
         source = _source(module)
         if module in imported or source is None:
             continue
         imported[module] = _imported(module, source)
+        waiting += [name for name in imported[module] if not _outside_the_core(name)]
         # Importing a module runs the __init__.py of each package above it.
-        waiting += [*imported[module] - CLI_ONLY, module.rpartition(".")[0]]
+        waiting.append(module.rpartition(".")[0])
 
     found = {
         f"{module} imports {name}"
         for module, names in imported.items()
-        for name in names & CLI_ONLY
+        for name in names
+        if _outside_the_core(name)
     }
     assert found == set()
-    # The search went through the parsers and their packages.
+    # The search read the importers, the packages and the data folder.
     assert {
-        "cgt_calc.parsers",
-        "cgt_calc.parsers.trading212",
-        "cgt_calc.parsers.eri",
-        "cgt_calc.parsers.eri.raw",
+        "cgt_calc",
+        "cgt_calc.core",
+        "cgt_calc.core.parsers.eri.importer",
+        "cgt_calc.core.parsers.eri.importer.hsbc",
+        "cgt_calc.resources",
     } <= imported.keys()
 
 

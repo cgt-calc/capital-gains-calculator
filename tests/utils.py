@@ -10,12 +10,12 @@ from typing import TYPE_CHECKING
 import pdfplumber
 import pytest
 
-from cgt_calc.render_pdf import render_pdf
+from cgt_calc.core.render_pdf import render_pdf
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from cgt_calc.model import BrokerTransaction, CapitalGainsReport
+    from cgt_calc.core.model import BrokerTransaction, CapitalGainsReport
 
 # Where the refusals that ask for two securities in separate runs send you.
 SEPARATE_RUNS = (
