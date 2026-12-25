@@ -416,9 +416,11 @@ class Eslogger(Recorder):
     def stop(self) -> list[list[Event]]:
         """Stop both once the last events are written, and read them."""
         self._flush()
-        for tool in self.tools.values():
-            call("sudo", "kill", "-INT", str(tool.pid))
-            tool.wait(timeout=30)
+        # Asked this way, tcpdump tells how much it lost. sudo passes this signal on only
+        # if the system says that a user sent it, and macOS does not say so.
+        call("sudo", "kill", "-INT", "--", f"-{self.tools['tcpdump'].pid}")
+        self.tools["tcpdump"].wait(timeout=30)
+        self.close()
         dropped = re.search(
             r"(\d+) packets? dropped by kernel", (self.raw / "tcpdump.err").read_text()
         )
@@ -432,6 +434,9 @@ class Eslogger(Recorder):
         previous = None
         with (self.raw / "eslogger").open(encoding="utf-8") as lines:
             for line in lines:
+                if not line.endswith("\n"):
+                    # Cut off when eslogger was ended, so later than all that counts.
+                    break
                 message = json.loads(line)
                 number = message["global_seq_num"]
                 if previous is not None and number != previous + 1:

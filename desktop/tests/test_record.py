@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import socket
 import sys
 import tempfile
 import time
@@ -210,6 +211,61 @@ class RunTest(unittest.TestCase):
             assert "tcpdump: exit status 3" in str(raised.exception)
             assert "no such interface" in str(raised.exception)
             assert recorder.tools["eslogger"].returncode == -signal.SIGKILL
+
+    def test_both_tools_are_ended_and_read(self) -> None:
+        """On macOS sudo keeps the signal to itself, and eslogger may stop in a line."""
+
+        def seen(number: int, event: dict) -> str:
+            return json.dumps(
+                {
+                    "global_seq_num": number,
+                    "time": f"2026-01-01T00:00:0{number}.123456789Z",
+                    "process": {"audit_token": {"pid": 7}, "ppid": 1},
+                    "event": event,
+                }
+            )
+
+        lines = [
+            seen(1, {"open": {"fflag": 1, "file": {"path": "/read"}}}),
+            seen(2, {"open": {"fflag": 3, "file": {"path": "/written"}}}),
+            seen(3, {"exit": {"stat": 0, "what we did": "marker-9"}}),
+        ]
+        # 2026-01-01 00:00:00 UTC, before all of these.
+        packet = "1767225600.5 (proc app:7, out) IP 127.0.0.1.5 > 127.0.0.1.9: tcp 0"
+        with tempfile.TemporaryDirectory() as folder:
+            tools = Path(folder) / "tools"
+            tools.mkdir()
+            (Path(folder) / "lines").write_text("\n".join([*lines, lines[0][:9]]))
+            for name, does in {
+                "sudo": 'trap : INT; env "$@"',
+                "eslogger": f"cat '{folder}/lines'; exec sleep 60",
+                "tcpdump": f"echo '{packet}'\n"
+                "trap 'echo 0 packets dropped by kernel >&2; exit 0' INT\n"
+                "for _ in $(seq 600); do sleep 0.1; done",
+            }.items():
+                (tools / name).write_text(f"#!/bin/sh\n{does}\n")
+                (tools / name).chmod(0o755)
+            recorder = record.Eslogger(Path(folder))
+            with (
+                mock.patch.dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}"),
+                mock.patch.object(time, "monotonic_ns", return_value=9),
+                mock.patch.object(
+                    socket.socket, "getsockname", return_value=("127.0.0.1", 9)
+                ),
+            ):
+                try:
+                    recorder.start()
+                    found, _ = recorder.stop()
+                    left = [tool.poll() for tool in recorder.tools.values()]
+                finally:
+                    recorder.close()
+        assert None not in left
+        assert recorder.lost == []
+        assert [(kind, pid, what) for kind, pid, what, _ in found] == [
+            ("connect", 7, "127.0.0.1:9"),
+            ("write", 7, "/written"),
+            ("end", 7, ""),
+        ]
 
     def test_one_tool_that_cannot_be_ended_does_not_keep_the_other(self) -> None:
         """Both are tried, and the reason why the recording broke off is not replaced."""
