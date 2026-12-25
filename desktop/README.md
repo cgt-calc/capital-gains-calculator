@@ -85,5 +85,13 @@ left open does later is not recorded.
 | Windows | `%LOCALAPPDATA%\cgt-calc test build`                | `Cache` inside that folder             |
 | Linux   | `~/.local/share/cgt-calc test build`                | `~/.cache/cgt-calc test build`         |
 
-Delete both folders to remove everything it kept. A PDF or a results file is written only where you
-choose to save it.
+Delete both folders to remove everything the app itself kept. A PDF or a results file is written
+only where you choose to save it.
+
+macOS also keeps a few files of its own for the app, as it does for other apps. Their names start
+with `uk.cgt-calc.testbuild`:
+
+- its settings, in `~/Library/Preferences`;
+- its list of recent documents, in
+    `~/Library/Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments`;
+- compiled drawing code, in the folder that `getconf DARWIN_USER_CACHE_DIR` names.

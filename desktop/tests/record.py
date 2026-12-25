@@ -725,6 +725,8 @@ def this_system() -> System:
             ).resolve()
             for place in ("DARWIN_USER_TEMP_DIR", "DARWIN_USER_CACHE_DIR")
         )
+        lists = library / "Application Support" / "com.apple.sharedfilelist"
+        recent = lists / "com.apple.LSSharedFileList.ApplicationRecentDocuments"
         return System(
             Eslogger,
             library / "Application Support" / NAME,
@@ -732,11 +734,13 @@ def this_system() -> System:
             f"Contents/MacOS/{NAME}",
             "Contents/Resources",
             [library, temporary, caches],
-            # The window's settings and state, and the drawing library's compiled code for
-            # the app and for its helpers.
+            # The window's settings and state, the list of recent documents that macOS keeps
+            # for each app, and the drawing library's compiled code for the app and for its
+            # helpers.
             (
                 library / "Preferences" / f"{BUNDLE}.plist",
                 library / "Saved Application State" / f"{BUNDLE}.savedState",
+                recent / f"{BUNDLE}.sfl4",
                 caches / BUNDLE,
                 caches / f"{BUNDLE}.helper",
                 caches / f"{BUNDLE}.helper.GPU",
