@@ -450,6 +450,8 @@ def test_a_row_without_a_value_it_needs_is_refused(tmp_path: Path, action: str) 
     """
     # RAW takes a fee or the tax withheld as a negative price.
     price = "-2" if action in {"DIVIDEND_TAX", "INTEREST_TAX", "FEE"} else "2"
+    if action == "STOCK_SPLIT":
+        price = "0"  # A calculation refuses a split with a price.
     reasons = {}
     for blank, cells in {
         "none": f"FOO,3,{price}",
