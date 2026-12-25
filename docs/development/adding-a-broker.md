@@ -7,8 +7,7 @@ and its
 [tests](https://github.com/cgt-calc/capital-gains-calculator/blob/main/tests/revolut/test_revolut.py)
 show file loading, transaction conversion and errors for unsupported rows.
 
-1. Add a new parser class in
-    [`cgt_calc/core/parsers/`](https://github.com/cgt-calc/capital-gains-calculator/tree/main/cgt_calc/core/parsers)
+1. Add a new parser class in `cgt_calc/core/parsers/`
 2. Register it in
     [`cgt_calc/core/parsers/broker_registry.py`](https://github.com/cgt-calc/capital-gains-calculator/blob/main/cgt_calc/core/parsers/broker_registry.py)
 3. Add tests in `tests/`
