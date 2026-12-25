@@ -280,11 +280,15 @@ test("a new build adds its first start and a stutter to what an earlier build re
   const before = (await recorded(page)).uses.length;
   const opening = await ended(page, "opening", before);
   await show("Motion");
-  // Holds the page up, as a slow piece of code would, until the late frame is drawn.
-  await page.evaluate(() => {
+  // Holds the page up, as a slow piece of code would, until the late frame is drawn. The app times
+  // from the first frame after a click, so that one has to come before.
+  await page.evaluate(async () => {
+    const frame = () => new Promise(requestAnimationFrame);
+    await frame();
     const until = performance.now() + 1000;
     while (performance.now() < until);
-    return new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+    await frame();
+    await frame();
   });
   await show("Checks");
   const words = page.getByRole("textbox", { name: "What you think of it" });

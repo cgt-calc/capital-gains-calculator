@@ -111,7 +111,11 @@ computer unless you pass that file on.
     frames of all the builds you have used, not only of the one that is open.
 
 The first start does not include what the system does before it creates the app's process, such as
-checking a new download. A delay between a key or click and the next frame is not counted either.
+checking a new download.
+
+A delay between a key or click and the next frame is usually not counted. If it is longer than one
+second, the app may record nothing at all for that key or click. So figures without late frames do
+not rule out that the app was slow to answer.
 
 The screen also lists checks to do by hand. One is "The top bar lets the desktop's colours through".
 On macOS the bar is meant to be nearly solid, so expect no more than a hint of those colours. Choose
