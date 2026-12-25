@@ -94,13 +94,14 @@ export function judgeRun(run: Run): string {
 
 function judgeStarts(starts: Start[], kind: Start["kind"], screen: number, core: number): string {
   const these = starts.filter((start) => start.kind === kind);
-  const timed = these.flatMap(({ screen, core }) => (screen === null || core === null ? [] : [{ screen, core }]));
-  const slowest = (part: "screen" | "core") => Math.max(0, ...timed.map((start) => start[part]));
-  const untimed = these.length - timed.length;
+  const timed = these.filter((start) => start.screen !== null && start.core !== null).length;
+  // A start with only one of its times does not count towards the five, but can still be too slow.
+  const slowest = (part: "screen" | "core") => Math.max(0, ...these.map((start) => start[part] ?? 0));
+  const untimed = these.length - timed;
   const figures = `slowest screen ${slowest("screen")} ms, slowest core ${slowest("core")} ms`;
   const missed = slowest("screen") > screen || slowest("core") > core;
-  const verdict = missed ? "missed" : timed.length < 5 ? "incomplete" : "pass";
-  return `Start-up, ${kind}: ${timed.length} of 5, ${verdict} (${figures}${untimed ? `, ${untimed} without a time` : ""})`;
+  const verdict = missed ? "missed" : timed < 5 ? "incomplete" : "pass";
+  return `Start-up, ${kind}: ${timed} of 5, ${verdict} (${figures}${untimed ? `, ${untimed} without a time` : ""})`;
 }
 
 /** The lines the Checks screen shows and "Copy summary" copies. */

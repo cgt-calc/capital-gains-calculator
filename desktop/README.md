@@ -74,15 +74,17 @@ It lists every file the app wrote and which program wrote it. It ends with `PASS
 reason under `FAILED` or `INCOMPLETE`. Incomplete means that the recording does not prove anything
 either way. What the system itself keeps is listed as `Allowed outside`: the files that macOS keeps
 for the app, named below, and on Windows the disk's own table of files and its journal, if Windows
-names them.
+names them. Devices and pipes are listed there too, as they are not files.
 
 On Windows a pass can also include one file that the recording could not name. It is listed as
 `Allowed without a name`, and only if the recording shows no program that opened or closed it, and
 shows that Windows itself wrote to it too. What that file is has not been proven. A second file
-without a name makes the result `INCOMPLETE`.
+without a name makes the result `INCOMPLETE`, and so does a missing or partial list of the files
+that were open before the recording.
 
 The recording covers the start only: the app closes itself once the figures are shown. What a window
-left open does later is not recorded.
+left open does later is not recorded. On Windows, a program can also change an existing file in
+memory and leave the writing to Windows. The recording may not count that as the app's.
 
 ## What it keeps
 
@@ -94,6 +96,10 @@ left open does later is not recorded.
 
 Delete both folders to remove everything the app itself kept. A PDF or a results file is written
 only where you choose to save it.
+
+On Windows the installer also keeps a copy of itself, in
+`%LOCALAPPDATA%\cgt-calc-testbuild-updater`. Uninstalling the app leaves that folder behind, so
+delete it too.
 
 macOS also keeps a few files of its own for the app, as it does for other apps. Their names start
 with `uk.cgt-calc.testbuild`:

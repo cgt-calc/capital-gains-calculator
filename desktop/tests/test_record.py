@@ -15,21 +15,21 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 import unittest
 from unittest import mock
 
 import record
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 if sys.platform == "win32":
     import _winapi
 
 HOME = Path("/home/someone")
 APP = Path("/apps/test build")
-RECORDS = HOME / "Library" / "Saved Application State" / f"{record.BUNDLE}.savedState"
+LEFT, OWN = HOME / "Library" / f"{record.BUNDLE}.plist", HOME / "Library" / "compiled"
 SYSTEM = record.System(
     record.Recorder,
     HOME / "data",
@@ -37,7 +37,8 @@ SYSTEM = record.System(
     "start",
     "resources",
     [],
-    (RECORDS,),
+    (LEFT,),
+    ((str(OWN), "start"),),
 )
 FIRST, CORE, HELPER = 10, 11, 12
 SAID = json.dumps({"pid": FIRST, "figures": record.FIGURES})
@@ -73,7 +74,10 @@ class JudgeTest(unittest.TestCase):
         places = [
             str(HOME / "cache" / "app2"),
             f"/Users/someone/Downloads/{record.BUNDLE}-extra.csv",
-            f"{RECORDS}-extra",
+            f"{OWN}-extra",
+            str(OWN / "figures"),
+            # Only another program may leave this file.
+            str(LEFT),
             "/dev/shm/figures",  # noqa: S108 - shared memory holds files too
             r"\Device\Mup\server\share\figures",
             r"\Device\HarddiskVolume9\figures",
@@ -95,10 +99,10 @@ class JudgeTest(unittest.TestCase):
 
     def test_all_writes_are_listed_with_what_is_allowed_outside(self) -> None:
         """The list tells the app's own writes from what another program left for it."""
-        own, left = str(HOME / "data" / "own"), str(RECORDS / "left")
+        own = str(HOME / "data" / "own")
         writes = {
             own: CORE,
-            str(RECORDS / "state"): HELPER,
+            str(OWN): HELPER,
             "/dev/null": CORE,
             r"\Device\NamedPipe\one": HELPER,
             "/elsewhere": HELPER,
@@ -108,13 +112,109 @@ class JudgeTest(unittest.TestCase):
         assert record.judge(start, SYSTEM, APP, FIRST, SAID).failed == [
             "wrote outside its folders: /elsewhere (by start)"
         ]
-        assert set(record.inventory(start, [left], SYSTEM)) == {
+        # The other name is among the reasons for a failure, and not in this list.
+        assert set(record.inventory(start, [str(LEFT), "/other"], SYSTEM)) == {
             f"Wrote: {own} (by {CORE_NAME})",
-            f"Allowed outside: {RECORDS / 'state'} (by start)",
-            f"Allowed outside: {left} (by another program)",
+            f"Allowed outside: {OWN} (by start)",
+            f"Allowed outside: {LEFT} (by another program)",
             f"Allowed outside: /dev/null (by {CORE_NAME})",
             r"Allowed outside: \Device\NamedPipe\one (by start)",
         }
+
+    def test_what_macos_allows_is_what_was_recorded(self) -> None:
+        """Each place is allowed only as it was seen, and only to the program seen there."""
+        caches = Path("/caches").resolve()
+        with (
+            mock.patch.object(sys, "platform", "darwin"),
+            mock.patch.object(subprocess, "check_output", return_value=f"{caches}\n"),
+        ):
+            system = record.this_system()
+        window = f"{caches / record.BUNDLE}"
+        helper = f"{window}.helper"
+        metal = f"{helper}/com.apple.metal"
+        starts = [
+            record.Event("start", FIRST, f"/app/{record.NAME}", 1),
+            record.Event("start", CORE, "/app/core", FIRST),
+            record.Event("start", HELPER, f"/app/{record.NAME} Helper", FIRST),
+        ]
+
+        def failed(*writes: tuple[int, str]) -> list[str]:
+            events = [*starts, *(record.Event("write", *one) for one in writes)]
+            start = record.follow(events, FIRST, f"/app/{record.NAME}")
+            return record.judge(start, system, Path("/app"), FIRST, SAID).failed
+
+        # These are all that three recordings on macOS had.
+        seen = [
+            (FIRST, window),
+            (FIRST, f"{window}/com.apple.metalfe"),
+            *(
+                (HELPER, path)
+                for path in (
+                    helper,
+                    f"{helper}/com.apple.gpuarchiver",
+                    f"{helper}/com.apple.metalfe",
+                    metal,
+                    f"{metal}/16777239_11",
+                    f"{metal}/16777239_11/functions.data",
+                    f"{metal}/16777239_11/functions.list",
+                    f"{metal}/32023",
+                    f"{metal}/32023/libraries.data",
+                    f"{metal}/32023/libraries.list",
+                )
+            ),
+        ]
+        assert failed(*seen) == []
+        [settings, recent] = system.left
+        assert (settings.name, recent.name) == (
+            f"{record.BUNDLE}.plist",
+            f"{record.BUNDLE}.sfl4",
+        )
+
+        others = [
+            *(
+                (pid, path)
+                for writer, path in seen
+                for pid in (FIRST, CORE, HELPER)
+                if pid != writer
+            ),
+            (CORE, str(recent)),
+            (FIRST, str(recent)),
+            (FIRST, str(settings)),
+            (FIRST, f"{window}/figures.csv"),
+            (HELPER, f"{metal}/32023/figures.csv"),
+            (HELPER, f"{metal}/32023/more/libraries.data"),
+            (HELPER, f"{helper}.GPU"),
+        ]
+        for pid, path in others:
+            with self.subTest(path, pid=pid):
+                [reason] = failed((pid, path))
+                assert reason.startswith(f"wrote outside its folders: {path} (by ")
+        # One allowed program does not excuse another that wrote to the same file.
+        path = f"{helper}/com.apple.metalfe"
+        assert failed((HELPER, path), (CORE, path)) == [
+            f"wrote outside its folders: {path} (by {record.NAME} Helper, core)"
+        ]
+
+    def test_windows_allows_only_the_disks_own_two_files(self) -> None:
+        """Windows writes them in the name of any program that changes some file."""
+        folders = {"LOCALAPPDATA": "/local", "APPDATA": "/roaming"}
+        with (
+            mock.patch.object(sys, "platform", "win32"),
+            mock.patch.dict(os.environ, folders),
+        ):
+            system = record.this_system()
+        disk = Path("/local").anchor
+        assert system.left == ()
+        for path, allowed in {
+            f"{disk}$Mft": True,
+            f"{disk}$LogFile": True,
+            f"{disk}$MftMirr": False,
+            f"{disk}$Mft-extra": False,
+            f"{disk}$Mft{os.sep}figures": False,
+            f"{disk}local{os.sep}$LogFile": False,
+        }.items():
+            with self.subTest(path):
+                assert record.is_allowed_outside(path, {"core.exe"}, system) == allowed
 
     def test_a_write_to_something_unknown_is_incomplete(self) -> None:
         """It proves neither a write outside the folders nor that there was none."""
@@ -206,6 +306,156 @@ class RecordTest(unittest.TestCase):
         ):
             record.record(APP, system, Path("raw"), [])
         recorder.close.assert_called_once_with()
+
+    def recorded(
+        self,
+        home: Path,
+        writes: list[str],
+        leaves: list[str],
+        control_does: list[record.Event],
+        lost: list[str],
+    ) -> record.Finding:
+        """Record a stand-in for the app, which only leaves empty files, and its copy."""
+        copy = Path("/copy")
+
+        def run(program: Path, planted: dict[str, str]) -> tuple[int, str]:
+            assert (program == copy / "start") == bool(planted)
+            # What the broken copy leaves comes later and is not the app's.
+            copies = ["data/copy.pdf", "shared/cgt-calc copy"]
+            for name in copies if planted else leaves:
+                (home / name).parent.mkdir(exist_ok=True)
+                (home / name).touch()
+            return FIRST, SAID
+
+        recorder = mock.Mock(lost=lost)
+        recorder.run.side_effect = run
+        recorder.stop.return_value = (
+            [*STARTS, *(record.Event("write", CORE, one) for one in writes), *ENDS],
+            [record.Event("start", FIRST, str(copy / "start"), 1), *control_does],
+        )
+        system = SYSTEM._replace(
+            recorder=lambda _: recorder,
+            data=home / "data",
+            cache=home / "cache",
+            shared=[home / "shared"],
+            left=(home / "shared" / "cgt-calc settings",),
+            own=((str(home / "shared" / "cgt-calc compiled"), CORE_NAME),),
+        )
+        (home / "raw").mkdir()
+        (home / "shared").mkdir()
+        (home / "shared" / "cgt-calc from before").touch()
+        with mock.patch.object(record, "make_control", return_value=copy):
+            return record.record(APP, system, home / "raw", [5, 6])
+
+    def test_a_good_recording_passes(self) -> None:
+        """Files from before, from the broken copy and from the system are not the app's."""
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            own = [home / "data" / "checks.json", home / "shared" / "cgt-calc compiled"]
+            did = [
+                record.Event("write", FIRST, str(home / "raw" / "planted.txt")),
+                record.Event("connect", FIRST, "127.0.0.1:5"),
+                record.Event("connect", FIRST, "127.0.0.1:6"),
+                record.Event("connect", FIRST, "name planted.invalid"),
+            ]
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                finding = self.recorded(
+                    home,
+                    [str(path) for path in own],
+                    [*(str(path) for path in own), "shared/cgt-calc settings"],
+                    did,
+                    [],
+                )
+        assert finding == ([], [])
+        assert f"Wrote: {Path('data') / 'checks.json'} (by {CORE_NAME})" in (
+            said.getvalue()
+        )
+        assert "cgt-calc settings (by another program)" in said.getvalue()
+
+    def test_each_reason_of_a_bad_recording_is_told(self) -> None:
+        """The app left and wrote what it may not, and nothing the copy did was seen."""
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            settings = home / "shared" / "cgt-calc settings"
+            said = io.StringIO()
+            with (
+                mock.patch.object(record, "check_left_behind", return_value=["wrong"]),
+                contextlib.redirect_stdout(said),
+            ):
+                failed, incomplete = self.recorded(
+                    home,
+                    # Only another program may leave this one.
+                    [str(settings)],
+                    [
+                        "data/a.pdf",
+                        "cache/b.pdf",
+                        "shared/cgt-calc settings",
+                        "shared/cgt-calc c",
+                    ],
+                    [],
+                    ["some events"],
+                )
+        assert set(failed) == {
+            f"wrote outside its folders: {settings} (by {CORE_NAME})",
+            "a report was kept: a.pdf",
+            "not a file the app may keep: a.pdf",
+            "a report was kept: b.pdf",
+            "not a file the app may keep: b.pdf",
+            f"left outside its folders: {home / 'shared' / 'cgt-calc c'}",
+        }
+        assert "Allowed outside" not in said.getvalue()
+        missed = ["127.0.0.1:5", "127.0.0.1:6"]
+        if sys.platform == "win32":
+            missed.append("name planted.invalid")
+        assert set(incomplete) == {
+            "the control's planted file was missed",
+            *(f"the control's request was missed: {one}. Seen: []" for one in missed),
+            "some events",
+            "wrong",
+        }
+
+    def test_an_app_that_was_started_before_is_not_recorded(self) -> None:
+        """A later start would miss what happens only once."""
+        for name in ("data", "cache"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                home = Path(folder)
+                (home / name).mkdir()
+                recorder = mock.Mock()
+                system = SYSTEM._replace(
+                    recorder=recorder, data=home / "data", cache=home / "cache"
+                )
+                assert record.record(APP, system, home, []) == (
+                    [],
+                    ["the app has already been started on this machine"],
+                )
+                recorder.assert_not_called()
+
+    def test_only_a_recording_without_a_reason_ends_as_a_pass(self) -> None:
+        """The exit status is what makes the job red."""
+        bad, unsure = "FAILED: bad\n", "INCOMPLETE: unsure\n"
+        broken = "INCOMPLETE: the recording broke off: OSError('broken')\n"
+        cases = {
+            "nothing": (record.Finding([], []), 0, "PASSED: "),
+            "a failure": (record.Finding(["bad"], []), 1, bad),
+            "a gap": (record.Finding([], ["unsure"]), 2, unsure),
+            "both": (record.Finding(["bad"], ["unsure"]), 1, bad + unsure),
+            "an error": (OSError("broken"), 2, broken),
+        }
+        for name, (result, status, text) in cases.items():
+            said = io.StringIO()
+            with (
+                self.subTest(name),
+                mock.patch.object(record, "this_system", return_value=SYSTEM),
+                mock.patch.object(record, "record", side_effect=[result]),
+                contextlib.redirect_stdout(said),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                assert record.main(APP) == status
+                if status:
+                    assert said.getvalue() == text
+                else:
+                    assert said.getvalue().startswith(text)
 
 
 @unittest.skipIf(os.name == "nt", "a script cannot be started as a program there")
@@ -420,20 +670,25 @@ class EventTracingTest(unittest.TestCase):
     """What the Windows recorder reads out of a recording."""
 
     DISK, PIPE = r"\Device\HarddiskVolume3", r"\Device\NamedPipe\one"
+    SESSIONS = (record.EventTracing.LISTING, record.EventTracing.SESSION)
 
-    def read(
+    @contextlib.contextmanager
+    def recorder(
         self,
         *events: str,
-        before: tuple[str, ...] = (),
+        before: tuple[str, ...] = (was_open("0x900", r"\Device\Else\$Synthetic.csv"),),
         call: Callable[..., None] = lambda *_: None,
-    ) -> list[tuple[str, int, str]]:
-        """Read these events and the list from before, on a machine with one disk."""
+        losses: tuple[str | None, str | None] = ("0", "0"),
+    ) -> Iterator[record.EventTracing]:
+        """Stand in for a machine with one disk, with these events and open files.
+
+        `losses` is how many events Windows says it lost, of the open files and of the rest.
+        """
 
         def name_of(drive: str, buffer: ctypes.Array[ctypes.c_wchar], _: int) -> int:
             buffer.value = self.DISK if drive == "C:" else ""
             return drive == "C:"
 
-        told = traced("Kernel-EventTracing", 0, EventsLost="0")
         system = mock.Mock()
         system.kernel32.QueryDosDeviceW.side_effect = name_of
         with (
@@ -441,13 +696,22 @@ class EventTracingTest(unittest.TestCase):
             mock.patch.object(record, "call", call),
             mock.patch.object(ctypes, "windll", system, create=True),
         ):
-            for name, content in {"open": before, "all": (told, *events)}.items():
-                text = f"<Events>{''.join(content)}</Events>"
-                (Path(folder) / f"{name}.xml").write_text(text, encoding="utf-8")
-            recorder = record.EventTracing(Path(folder))
+            files = {"open.xml": before, "all.xml": events}
+            for (name, content), lost in zip(files.items(), losses, strict=True):
+                told = {} if lost is None else {"EventsLost": lost}
+                head = traced("Kernel-EventTracing", 0, **told)
+                text = f"<Events>{head}{''.join(content)}</Events>"
+                (Path(folder) / name).write_text(text, encoding="utf-8")
+            yield record.EventTracing(Path(folder))
+
+    def read(
+        self, *events: str, lost: tuple[str, ...] = (), **machine: Any
+    ) -> list[tuple[str, int, str]]:
+        """Read these events. `lost` is what has to be told about missing evidence."""
+        with self.recorder(*events, **machine) as recorder:
             recorder.start()
             found, _ = recorder.stop()
-        assert recorder.lost == []
+        assert tuple(recorder.lost) == lost
         return [(kind, pid, what) for kind, pid, what, _ in found]
 
     def test_a_write_has_the_name_of_what_is_open(self) -> None:
@@ -525,11 +789,12 @@ class EventTracingTest(unittest.TestCase):
             r"C:\after",
             r"C:\after",
         ]
-        # All that is known of it is told, to find the cause.
+        # What is known of it is told, to find the cause, but not the names of other files.
         assert unknown.startswith(f"{record.UNSEEN}: 0x40")
         assert "first {'FileObject': '0xF0', 'FileKey': '0x40'}" in unknown
         assert "event 14 of process 7 on None" in unknown
-        assert f"event 14 of process 7 on {r'C:\after'!r}" in unknown
+        assert unknown.count("event 14 of process 7 on a named file") == 1
+        assert "after" not in unknown
 
     def test_a_file_that_was_open_already_has_its_name_from_the_system(self) -> None:
         """The system lists the open files under the same numbers, with other events."""
@@ -540,9 +805,13 @@ class EventTracingTest(unittest.TestCase):
             was_open("0x20", rf"{self.DISK}\deleted", kind=35),
         )
         events = [wrote("0xF0", key) for key in ("0x10", "0x20")]
-        known, unknown = [what for _, _, what in self.read(*events, before=before)]
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            known, unknown = [what for _, _, what in self.read(*events, before=before)]
         assert known == r"C:\$Mft"
         assert unknown.startswith(f"{record.UNSEEN}: 0x20")
+        # The list is of every program's files, so the public log gets no name from it.
+        assert said.getvalue() == "Open before: 1 files.\n"
 
     def test_a_pass_may_include_one_file_without_a_name(self) -> None:
         """Only if nobody opened or closed it, and Windows itself wrote to it too.
@@ -585,30 +854,124 @@ class EventTracingTest(unittest.TestCase):
                 assert len(incomplete) == files
                 assert all(record.UNSEEN in one for one in incomplete)
 
-    def test_without_the_list_the_recording_goes_on(self) -> None:
-        """Only one program at a time can have this list, and then there is none to read."""
+    def test_without_the_whole_evidence_no_file_without_a_name_is_allowed(self) -> None:
+        """What is missing could be the file's name. The recording goes on all the same."""
         ran = []
 
         def refuse(*command: str | Path) -> None:
             ran.append(command)
+            # Only one program at a time can have this list, and then there is none to read.
             if "NT Kernel Logger" in command:
                 raise OSError("in use")
             if any(Path(part).name == "open.etl" for part in command):
                 raise OSError("no such file")
 
-        said = io.StringIO()
-        with contextlib.redirect_stderr(said):
-            [(_, _, what)] = self.read(
-                wrote("0xF0", "0x10"),
-                before=(was_open("0x10", rf"{self.DISK}\$Mft"),),
-                call=refuse,
-            )
-        assert what.startswith(f"{record.UNSEEN}: 0x10")
-        assert "in use" in said.getvalue()
-        assert "no such file" in said.getvalue()
+        none, unread = "the list of open files is empty", "cannot be read: "
+        no_number = "invalid literal for int() with base 0: '?'"
+        not_said = "does not say whether events were lost"
+        cases = {
+            "refused": (
+                {"call": refuse},
+                (
+                    "Windows did not list the open files: in use",
+                    f"the list of open files {unread}no such file",
+                ),
+            ),
+            "empty": ({"before": ()}, (none,)),
+            "without a name": ({"before": (was_open("0x10", "", kind=35),)}, (none,)),
+            "list not whole": (
+                {"losses": ("3", "0")},
+                ("the list of open files lost 3 events",),
+            ),
+            "list perhaps not whole": (
+                {"losses": (None, "0")},
+                (f"the list of open files {not_said}",),
+            ),
+            "recording not whole": (
+                {"losses": ("0", "3")},
+                ("the recording lost 3 events",),
+            ),
+            "recording perhaps not whole": (
+                {"losses": ("0", None)},
+                (f"the recording {not_said}",),
+            ),
+            "not readable": (
+                {
+                    "before": tuple(
+                        was_open(key, r"\Device\Else\a") for key in ("1", "?")
+                    )
+                },
+                (f"the list of open files {unread}{no_number}",),
+            ),
+        }
+        for name, (how, lost) in cases.items():
+            with self.subTest(name):
+                both = wrote("0xF0", "0x10", 4), wrote("0xF1", "0x10", CORE)
+                # With nothing missing, a pass may include this one, as shown above.
+                _, (_, _, what) = self.read(*both, **how, lost=lost)
+                assert what.startswith(f"{record.UNSEEN}: 0x10")
         assert any(record.EventTracing.SESSION in command for command in ran)
         # The installer's last writes have to be on the disk before any recording.
         assert "Write-VolumeCache" in str(ran[0])
+
+    def test_a_write_without_a_key_stays_unknown(self) -> None:
+        """Without one, no other event shows which file it was, or who else used it."""
+        by_windows, by_core = wrote("0xF0", "0x0", 4), wrote("0xF1", "0x0", CORE)
+        around = opened("0xA0", rf"{self.DISK}\else"), wrote("0xA0", "0x0")
+        for name, events in {
+            "without other events": (by_windows, by_core),
+            "between two of a named file": (*around, by_windows, by_core, *around),
+        }.items():
+            with self.subTest(name):
+                [what] = [one for _, pid, one in self.read(*events) if pid == CORE]
+                assert what.startswith(f"{record.UNSEEN}: 0x0")
+
+    def test_only_its_own_sessions_are_ended(self) -> None:
+        """Another program's session has the same name when Windows refuses this one's."""
+        listing, main = record.EventTracing.LISTING, record.EventTracing.SESSION
+        for refused, wanted in {
+            (): [listing, main],
+            (("create", listing),): [main],
+            (("create", main),): [listing],
+            (("update", main),): [listing, main],
+            (("stop", listing), ("update", main)): [listing, main],
+            # An end that was refused is tried again, once the recording is over.
+            (("stop", main),): [listing, main],
+            (("stop", listing),): [main, listing],
+            (("stop", listing), ("create", main)): [listing],
+        }.items():
+            with self.subTest(refused):
+                assert self.ended(*refused) == wanted
+
+    def test_a_session_that_cannot_be_ended_is_told(self) -> None:
+        """The other one is ended all the same."""
+        listing, main = record.EventTracing.LISTING, record.EventTracing.SESSION
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            assert self.ended(*[("stop", listing)] * 2) == [main]
+        assert said.getvalue() == f"{listing} may still be recording: not allowed\n"
+
+    def ended(self, *refused: tuple[str, str]) -> list[str]:
+        """Tell which sessions a recording ends if each of these steps fails once."""
+        left, ended = list(refused), []
+
+        def call(*command: str | Path) -> None:
+            if command[0] != "logman":
+                return
+            step = command[1], next(one for one in command if one in self.SESSIONS)
+            if step in left:
+                left.remove(step)
+                raise OSError("not allowed")
+            if step[0] == "stop":
+                ended.append(step[1])
+
+        with self.recorder(call=call) as recorder:
+            with contextlib.suppress(OSError):
+                recorder.start()
+                recorder.stop()
+            recorder.close()
+        assert left == []
+        return ended
 
     def test_a_refused_connection_has_its_program_and_address(self) -> None:
         """Another process may ask for a program, so the socket's maker counts.

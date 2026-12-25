@@ -180,11 +180,16 @@ test("a save after the core has stopped says so", async ({ app, page, folder }) 
 
 test("only a start with a time counts towards a pass", ({ folder }) => {
   const file = join(folder, "checks.json");
-  const judged = (...times: (number | null)[]) => {
-    const starts = times.map((time) => ({ kind: "warm" as const, build: version, screen: time, core: time }));
+  const line = (kind: "warm" | "cold", times: (number | null)[][]) => {
+    const starts = times.map(([screen = null, core = null]) => ({ kind, build: version, screen, core }));
     checks.saveJson(file, { ...checks.loadResults(join(folder, "none")), starts });
-    return checks.summary(checks.loadResults(file), "").find((line) => line.includes("warm"));
+    return checks.summary(checks.loadResults(file), "").find((line) => line.includes(kind));
   };
+  const judged = (...times: (number | null)[]) =>
+    line(
+      "warm",
+      times.map((time) => [time, time]),
+    );
   // The limit for a warm start's screen is 500 ms.
   const slowest = "(slowest screen 500 ms, slowest core 500 ms";
   expect(judged(400, 400, 500, 400, 400)).toBe(`Start-up, warm: 5 of 5, pass ${slowest})`);
@@ -193,6 +198,17 @@ test("only a start with a time counts towards a pass", ({ folder }) => {
   );
   expect(judged(null, null, null, null, null)).toContain("0 of 5, incomplete");
   expect(judged(501, null)).toContain("1 of 5, missed");
+
+  // Five whole starts within the limits, and one more with only one of its times. That time still
+  // shows a miss. The limits for a cold start are 1000 ms and 2000 ms.
+  const five = (screen: number, core: number) => Array.from({ length: 5 }, () => [screen, core]);
+  expect(line("warm", [...five(400, 450), [501, null]])).toBe(
+    "Start-up, warm: 5 of 5, missed (slowest screen 501 ms, slowest core 450 ms, 1 without a time)",
+  );
+  expect(line("cold", [...five(300, 450), [null, 2001]])).toBe(
+    "Start-up, cold: 5 of 5, missed (slowest screen 300 ms, slowest core 2001 ms, 1 without a time)",
+  );
+  expect(line("cold", [...five(300, 450), [null, 2000]])).toContain("5 of 5, pass");
 });
 
 test("the checks run by themselves", async ({ app, page, folder }) => {

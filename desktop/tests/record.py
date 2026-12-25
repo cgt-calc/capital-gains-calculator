@@ -84,7 +84,8 @@ KEPT = [
 DEVICE = re.compile(r"/dev/(?!shm/)|/proc/|\\Device\\(?!Mup|Harddisk)")
 # Not a pass, but no proof of a write outside the app's folders either.
 UNSEEN = "something whose opening was not recorded"
-# A pass may include one such file. The recording would show it if the app had opened it.
+# A pass may include one such file. The event of an opening does not say which key the file has,
+# so an opening that no other event followed would not be known as one of this file.
 NAMELESS = f"{UNSEEN}, which nobody closed and Windows itself wrote to"
 # Between two names when a write was to one of them. No name can have this character.
 OR = "\0"
@@ -143,9 +144,14 @@ def follow(events: Iterable[Event], first: int, program: str) -> Start:
     return start
 
 
-def by(programs: Iterable[str]) -> str:
+def names_of(programs: Iterable[str]) -> list[str]:
     """Name programs without their places."""
-    return "by " + ", ".join(sorted({re.split(r"[\\/]", one)[-1] for one in programs}))
+    return sorted({re.split(r"[\\/]", one)[-1] for one in programs})
+
+
+def by(programs: Iterable[str]) -> str:
+    """Say whose doing it was."""
+    return f"by {', '.join(names_of(programs))}"
 
 
 def call(*command: str | Path) -> None:
@@ -544,6 +550,8 @@ class EventTracing(Recorder):
         self.unseen: dict[str, tuple[int, int, dict[str, str]]] = {}
         # Each event of a file's key: its number, its process and the name it was opened by.
         self.about: dict[int, set[tuple[str, int, str | None]]] = {}
+        # What this program started and has not ended yet. Nothing else is its to end.
+        self.sessions: list[str] = []
 
     def start(self) -> None:
         """List the open files, then start. `logman` returns once a session is running."""
@@ -552,49 +560,59 @@ class EventTracing(Recorder):
         # step had nine writes to the app's program files, and those with it had none.
         flush = f"Write-VolumeCache {Path.home().drive[:1]}"
         call("powershell", "-NoProfile", "-Command", flush)
-        listing = ("-p", "Windows Kernel Trace", self.DISK_AND_FILE_NAMES)
-        where = ("-o", self.raw / "open.etl", *self.ROOM)
+        kernel = ("-p", "Windows Kernel Trace", self.DISK_AND_FILE_NAMES)
         try:
-            call("logman", "create", "trace", self.LISTING, *listing, *where, "-ets")
+            self._begin(self.LISTING, *kernel, "-o", self.raw / "open.etl")
             # Windows lists them when such a session ends.
-            call("logman", "stop", self.LISTING, "-ets")
+            self._end(self.LISTING)
         except OSError as error:
-            # Writes to these files stay unknown then, and the result incomplete.
-            print(f"Windows did not list the open files: {error}", file=sys.stderr)
-        for number, (subject, what) in enumerate(self.SUBJECTS):
-            action = "update" if number else "create"
-            extra = [] if number else ["-o", self.raw / "all.etl", *self.ROOM]
-            subject_and_level = ["-p", subject, what, "5"]
-            trace = (action, "trace", self.SESSION, *subject_and_level, *extra)
-            call("logman", *trace, "-ets")
+            # The recording goes on, to show what it can. Without the list it is no proof: a
+            # file that was open already has no name then, or the name of a later one.
+            self.lost.append(f"Windows did not list the open files: {error}")
+        (subject, what), *others = self.SUBJECTS
+        self._begin(self.SESSION, "-p", subject, what, "5", "-o", self.raw / "all.etl")
+        for subject, what in others:
+            added = ("-p", subject, what, "5")
+            call("logman", "update", "trace", self.SESSION, *added, "-ets")
+
+    def _begin(self, session: str, *what: str | Path) -> None:
+        """Start a session. Windows refuses if somebody else's has the name."""
+        call("logman", "create", "trace", session, *what, *self.ROOM, "-ets")
+        self.sessions.append(session)
+
+    def _end(self, session: str) -> None:
+        call("logman", "stop", session, "-ets")
+        self.sessions.remove(session)
 
     def _name_open_files(self) -> None:
         """Read the list from before the recording."""
         try:
-            for system, values in self._read("open"):
+            for system, values in self._read("open", "the list of open files"):
                 named = {"FileObject", "FileName"} <= values.keys()
                 if named and system.findtext(f"{self.SPACE}Opcode") == self.LISTED:
                     # What is called the object here is the key of the recording's writes.
                     key = int(values["FileObject"], 0)
                     self.names[key] = [self._path(values["FileName"])]
         except (OSError, ValueError, ET.ParseError) as error:
-            print(f"The list of open files cannot be read: {error}", file=sys.stderr)
-        own = {
-            hex(key): name
-            for key, [name] in self.names.items()
-            if name.rpartition("\\")[2].startswith("$")
-        }
-        print(f"Open before: {len(self.names)} files. The disks' own records: {own}")
+            self.lost.append(f"the list of open files cannot be read: {error}")
+        else:
+            if not self.names:
+                self.lost.append("the list of open files is empty")
+        # Only how many: the list is of the whole machine, and most files are not the app's.
+        print(f"Open before: {len(self.names)} files.")
 
     def close(self) -> None:
-        """End the session, which would otherwise outlive this program."""
-        # It refuses when there is none, as after a recording that came to its end.
-        stop = ["logman", "stop", self.SESSION, "-ets"]
-        subprocess.run(stop, capture_output=True, check=False)
+        """End the sessions this program started, as they would outlive it."""
+        for session in list(self.sessions):
+            try:
+                self._end(session)
+            except OSError as error:
+                # An earlier failure led here, so the result is incomplete already.
+                print(f"{session} may still be recording: {error}", file=sys.stderr)
 
     def stop(self) -> list[list[Event]]:
         """Stop the session and read it."""
-        call("logman", "stop", self.SESSION, "-ets")
+        self._end(self.SESSION)
         self._name_open_files()
         events = [event for one in self._found() if (event := self._event(*one))]
         # One recording covers both runs.
@@ -611,38 +629,38 @@ class EventTracing(Recorder):
 
     def _found(self) -> Iterator[tuple[str, str, int, dict[str, str]]]:
         """Return each event's provider, number, process and values."""
-        counted = False
-        for system, values in self._read("all"):
-            if "EventsLost" in values:
-                counted = True
-                if values["EventsLost"] != "0":
-                    self.lost.append(f"tracing lost {values['EventsLost']} events")
+        for system, values in self._read("all", "the recording"):
             provider = system.find(f"{self.SPACE}Provider")
             execution = system.find(f"{self.SPACE}Execution")
             if provider is not None and execution is not None:
                 number = system.findtext(f"{self.SPACE}EventID", "")
                 pid = int(execution.get("ProcessID", "0"), 0)
                 yield provider.get("Name", ""), number, pid, values
-        if not counted:
-            self.lost.append("the recording does not say whether events were lost")
 
-    def _read(self, name: str) -> Iterator[tuple[ET.Element, dict[str, str]]]:
+    def _read(
+        self, name: str, what: str
+    ) -> Iterator[tuple[ET.Element, dict[str, str]]]:
         """Return what the system says of each event, and the event's values."""
         etl, text = self.raw / f"{name}.etl", self.raw / f"{name}.xml"
         call("tracerpt", etl, "-o", text, "-of", "XML", "-lr", "-y")
+        counted = False
         for _, element in ET.iterparse(text):  # noqa: S314 - our own recording
             if element.tag != f"{self.SPACE}Event":
                 continue
             system = element.find(f"{self.SPACE}System")
             if system is not None:
-                yield (
-                    system,
-                    {
-                        str(item.get("Name")): (item.text or "").strip()
-                        for item in element.iter(f"{self.SPACE}Data")
-                    },
-                )
+                values = {
+                    str(item.get("Name")): (item.text or "").strip()
+                    for item in element.iter(f"{self.SPACE}Data")
+                }
+                if lost := values.get("EventsLost"):
+                    counted = True
+                    if lost != "0":
+                        self.lost.append(f"{what} lost {lost} events")
+                yield system, values
             element.clear()
+        if not counted:
+            self.lost.append(f"{what} does not say whether events were lost")
 
     def _event(
         self, provider: str, number: str, pid: int, values: dict[str, str]
@@ -717,6 +735,9 @@ class EventTracing(Recorder):
         if event.what not in self.unseen:
             return event
         key, place, values = self.unseen[event.what]
+        if not key:
+            # Then nothing tells which other events were about the same file.
+            return event._replace(what=f"{event.what}, first {values}")
         if key - 1 in self.pipes:
             return event._replace(what=self.pipes[key - 1])
         around = set(self.names[key][max(place - 1, 0) : place + 2]) - {""}
@@ -726,11 +747,16 @@ class EventTracing(Recorder):
         only_written = {(number, name) for number, _, name in about} == {
             (self.WRITTEN, None)
         }
-        if only_written and self.WINDOWS in {pid for _, pid, _ in about}:
+        by_windows = self.WINDOWS in {pid for _, pid, _ in about}
+        # What is missing from the recording could be what would have named the file.
+        if only_written and by_windows and not self.lost:
             what = what.replace(UNSEEN, NAMELESS)
+        # Any program can have opened a file under this key, so its name is not told.
         known = sorted(
-            f"event {number} of process {pid} on {name!r}"
-            for number, pid, name in about
+            {
+                f"event {number} of process {pid} on {'a named file' if name else None}"
+                for number, pid, name in about
+            }
         )
         return event._replace(what=", ".join([what, f"first {values}", *known]))
 
@@ -772,8 +798,11 @@ class System(NamedTuple):
     resources: str
     # Where the system's services leave files for an app.
     shared: list[Path]
-    # What the system itself keeps for an app outside the app's folders.
-    records: tuple[Path, ...] = ()
+    # Allowed outside the app's folders: the files that other programs of the system leave for
+    # the app, and the app's own writes, as patterns of a path and of the program that writes
+    # there. A place on macOS is here only if a recording had it.
+    left: tuple[Path, ...] = ()
+    own: tuple[tuple[str, str], ...] = ()
 
 
 def this_system() -> System:
@@ -796,16 +825,23 @@ def this_system() -> System:
             f"Contents/MacOS/{NAME}",
             "Contents/Resources",
             [library, temporary, caches],
-            # The window's settings and state, the list of recent documents that macOS keeps
-            # for each app, and the drawing library's compiled code for the app and for its
-            # helpers.
-            (
-                library / "Preferences" / f"{BUNDLE}.plist",
-                library / "Saved Application State" / f"{BUNDLE}.savedState",
-                recent / f"{BUNDLE}.sfl4",
-                caches / BUNDLE,
-                caches / f"{BUNDLE}.helper",
-                caches / f"{BUNDLE}.helper.GPU",
+            # The window's settings, and the list of recent documents that macOS keeps for
+            # each app.
+            (library / "Preferences" / f"{BUNDLE}.plist", recent / f"{BUNDLE}.sfl4"),
+            # The drawing library's compiled code, for the window and for one of its helpers.
+            tuple(
+                (f"{caches / BUNDLE}{place}", program)
+                for place, program in {
+                    "": NAME,
+                    "/com.apple.metalfe": NAME,
+                    ".helper": f"{NAME} Helper",
+                    ".helper/com.apple.gpuarchiver": f"{NAME} Helper",
+                    ".helper/com.apple.metalfe": f"{NAME} Helper",
+                    ".helper/com.apple.metal": f"{NAME} Helper",
+                    ".helper/com.apple.metal/*": f"{NAME} Helper",
+                    ".helper/com.apple.metal/*/functions.*": f"{NAME} Helper",
+                    ".helper/com.apple.metal/*/libraries.*": f"{NAME} Helper",
+                }.items()
             ),
         )
     if sys.platform == "win32":
@@ -821,9 +857,9 @@ def this_system() -> System:
             program,
             "resources",
             shared,
-            # The disk's own table of files and its journal. Windows writes them itself,
-            # whenever any program changes a file.
-            (disk / "$Mft", disk / "$LogFile"),
+            # The disk's own table of files and its journal. Windows writes them itself, in
+            # the name of whatever program changes a file.
+            own=((f"{disk / '$Mft'}", "*"), (f"{disk / '$LogFile'}", "*")),
         )
     return System(
         Strace,
@@ -875,11 +911,18 @@ def is_inside(path: str, system: System) -> bool:
     )
 
 
-def is_allowed_outside(path: str, system: System) -> bool:
-    """Tell whether a path is a device, or what the system itself keeps for the app."""
+def is_allowed_outside(path: str, programs: Iterable[str], system: System) -> bool:
+    """Tell whether a path is a device, or a place where each of these programs may write."""
     return OR not in path and (
         bool(DEVICE.match(path))
-        or any(is_within(path, record) for record in system.records)
+        or all(
+            any(
+                # Unlike fnmatch, this keeps `*` to one part of the path.
+                Path(path).full_match(place) and fnmatch(name, who)
+                for place, who in system.own
+            )
+            for name in names_of(programs)
+        )
     )
 
 
@@ -941,7 +984,8 @@ def judge(start: Start, system: System, app: Path, first: int, said: str) -> Fin
     outside = {
         path: by(programs)
         for path, programs in sorted(start.writes.items())
-        if not is_inside(path, system) and not is_allowed_outside(path, system)
+        if not is_inside(path, system)
+        if not is_allowed_outside(path, programs, system)
         if path not in allowed_nameless(start)
     }
     unknown = {path for path in outside if path.startswith(UNSEEN) or OR in path}
@@ -996,15 +1040,28 @@ def inventory(start: Start, left: Iterable[str], system: System) -> list[str]:
 
     What is allowed nowhere is not in this list, but among the reasons for a failure.
     """
-    others = dict.fromkeys(left, "by another program")
-    written = {path: by(programs) for path, programs in start.writes.items()}
+    written = sorted(start.writes.items())
     return [
-        f"{'Wrote' if is_inside(path, system) else 'Allowed outside'}: {path} ({who})"
-        for path, who in sorted({**others, **written}.items())
-        if is_inside(path, system) or is_allowed_outside(path, system)
-    ] + [
-        f"Allowed without a name: {path} ({written[path]})"
-        for path in allowed_nameless(start)
+        *(
+            f"Wrote: {path} ({by(programs)})"
+            for path, programs in written
+            if is_inside(path, system)
+        ),
+        *(
+            f"Allowed outside: {path} (by another program)"
+            for path in sorted(left)
+            if Path(path) in system.left
+        ),
+        *(
+            f"Allowed outside: {path} ({by(programs)})"
+            for path, programs in written
+            if not is_inside(path, system)
+            if is_allowed_outside(path, programs, system)
+        ),
+        *(
+            f"Allowed without a name: {path} ({by(start.writes[path])})"
+            for path in allowed_nameless(start)
+        ),
     ]
 
 
@@ -1084,15 +1141,17 @@ def record(app: Path, system: System, raw: Path, ports: list[int]) -> Finding:
     finding.incomplete.extend(recorder.lost)
     finding.incomplete.extend(check_left_behind(raw / "planted"))
 
+    # What the app wrote itself is judged above, by who wrote it.
+    left = after - start.writes.keys()
     finding.failed.extend(
         f"left outside its folders: {path}"
-        for path in sorted(after)
-        if not is_allowed_outside(path, system)
+        for path in sorted(left)
+        if Path(path) not in system.left
     )
     # On Linux each thread has a number of its own.
     processes = len({pid for pid, _ in start.programs})
     print(f"Processes and threads: {processes}. Requests: {len(start.requests)}.")
-    for line in inventory(start, after, system):
+    for line in inventory(start, left, system):
         print(shown(line, system))
     return finding
 

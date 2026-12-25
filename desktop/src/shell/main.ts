@@ -47,7 +47,9 @@ if (process.platform === "linux") {
 }
 app.setPath("userData", join(cache, "window"));
 app.setPath("sessionData", join(cache, "window"));
-// Chromium would otherwise ask the local network for a proxy, which Windows tells it to do.
+// Chromium would otherwise ask the local network for a proxy, which Windows tells it to do. This
+// switches off every proxy, even one set in the system's settings, so an app that has to download
+// something needs another answer.
 app.commandLine.appendSwitch("no-proxy-server");
 
 const resultsFile = join(data, "checks.json");
