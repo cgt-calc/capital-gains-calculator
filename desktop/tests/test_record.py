@@ -491,7 +491,7 @@ class EventTracingTest(unittest.TestCase):
             whole = opened("0xA0", rf"{self.DISK}\{path}")
             return whole, done("0x0"), wrote("0xA0", key), closed("0xA0", key)
 
-        by_the_system = 8
+        by_the_system = 4
 
         def late(key: str) -> str:
             return wrote("0xF0", key, by_the_system)
@@ -544,6 +544,47 @@ class EventTracingTest(unittest.TestCase):
         assert known == r"C:\$Mft"
         assert unknown.startswith(f"{record.UNSEEN}: 0x20")
 
+    def test_a_pass_may_include_one_file_without_a_name(self) -> None:
+        """Only if nobody opened or closed it, and Windows itself wrote to it too.
+
+        Windows' own process has the number 4 on every machine.
+        """
+
+        def start(*events: str) -> list[record.Event]:
+            found = [record.Event(*one) for one in self.read(*events)]
+            return [*STARTS, *found, *ENDS]
+
+        def by_both(key: str) -> tuple[str, str]:
+            return wrote("0xF0", key, 4), wrote("0xF1", key, CORE)
+
+        allowed = start(*by_both("0x10"))
+        assert judge(allowed) == ([], [])
+        [line] = record.inventory(
+            record.follow(allowed, FIRST, str(APP / "start")), [], SYSTEM
+        )
+        assert line.startswith(f"Allowed without a name: {record.UNSEEN}")
+        assert "0x10" in line
+
+        refused = {
+            "a second one": (2, [*by_both("0x10"), *by_both("0x20")]),
+            "a second one that Windows did not write to": (
+                2,
+                [*by_both("0x10"), wrote("0xF1", "0x20", CORE)],
+            ),
+            "Windows did not write to it": (1, [wrote("0xF1", "0x10", CORE)]),
+            "closed": (1, [*by_both("0x10"), closed("0xB0", "0x10")]),
+            "opened, but by no name": (
+                1,
+                [opened("0xA0", ""), wrote("0xA0", "0x10"), *by_both("0x10")],
+            ),
+        }
+        for reason, (files, events) in refused.items():
+            with self.subTest(reason):
+                failed, incomplete = judge(start(*events))
+                assert failed == []
+                assert len(incomplete) == files
+                assert all(record.UNSEEN in one for one in incomplete)
+
     def test_without_the_list_the_recording_goes_on(self) -> None:
         """Only one program at a time can have this list, and then there is none to read."""
         ran = []
@@ -566,6 +607,8 @@ class EventTracingTest(unittest.TestCase):
         assert "in use" in said.getvalue()
         assert "no such file" in said.getvalue()
         assert any(record.EventTracing.SESSION in command for command in ran)
+        # The installer's last writes have to be on the disk before any recording.
+        assert "Write-VolumeCache" in str(ran[0])
 
     def test_a_refused_connection_has_its_program_and_address(self) -> None:
         """Another process may ask for a program, so the socket's maker counts.

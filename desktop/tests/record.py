@@ -84,6 +84,8 @@ KEPT = [
 DEVICE = re.compile(r"/dev/(?!shm/)|/proc/|\\Device\\(?!Mup|Harddisk)")
 # Not a pass, but no proof of a write outside the app's folders either.
 UNSEEN = "something whose opening was not recorded"
+# A pass may include one such file. The recording would show it if the app had opened it.
+NAMELESS = f"{UNSEEN}, which nobody closed and Windows itself wrote to"
 # Between two names when a write was to one of them. No name can have this character.
 OR = "\0"
 
@@ -521,6 +523,8 @@ class EventTracing(Recorder):
     IPV4, IPV6 = 2, 23
     NAME_ASKED = "3006"
     PIPE = "\\Device\\NamedPipe"
+    # The number of Windows' own process, the same on every machine.
+    WINDOWS = 4
     # The one session that can list the open files, and what it has to watch for that.
     LISTING, DISK_AND_FILE_NAMES, LISTED = "NT Kernel Logger", "0x300", "36"
     ROOM = ("-ow", "-bs", "1024", "-nb", "64", "512")
@@ -538,10 +542,16 @@ class EventTracing(Recorder):
         # empty one among them, and `unseen` holds its key, its place and its values.
         self.names: dict[int, list[str]] = {}
         self.unseen: dict[str, tuple[int, int, dict[str, str]]] = {}
-        self.about: dict[int, set[str]] = {}
+        # Each event of a file's key: its number, its process and the name it was opened by.
+        self.about: dict[int, set[tuple[str, int, str | None]]] = {}
 
     def start(self) -> None:
         """List the open files, then start. `logman` returns once a session is running."""
+        # Windows keeps the installer's last writes in memory for a while, and could make
+        # them in the name of the app when that loads the files. A recording without this
+        # step had nine writes to the app's program files, and those with it had none.
+        flush = f"Write-VolumeCache {Path.home().drive[:1]}"
+        call("powershell", "-NoProfile", "-Command", flush)
         listing = ("-p", "Windows Kernel Trace", self.DISK_AND_FILE_NAMES)
         where = ("-o", self.raw / "open.etl", *self.ROOM)
         try:
@@ -664,8 +674,7 @@ class EventTracing(Recorder):
         file, key = values.get("FileObject", ""), int(values.get("FileKey", "0"), 0)
         if self.opened.get(file, "").startswith(self.PIPE):
             self.pipes[key] = self.opened[file]
-        seen = f"event {number} of process {pid} on {self.opened.get(file)!r}"
-        self.about.setdefault(key, set()).add(seen)
+        self.about.setdefault(key, set()).add((number, pid, self.opened.get(file)))
         names = self.names.setdefault(key, [])
         # Closing something unknown gives its key free, so an earlier name says no more.
         name = self.opened.get(file) or (UNSEEN if number == self.CLOSED else "")
@@ -713,8 +722,17 @@ class EventTracing(Recorder):
         around = set(self.names[key][max(place - 1, 0) : place + 2]) - {""}
         if around and UNSEEN not in around:
             return event._replace(what=OR.join(sorted(around)))
-        known = [f"first {values}", *sorted(self.about[key])]
-        return event._replace(what=", ".join([event.what, *known]))
+        what, about = event.what, self.about[key]
+        only_written = {(number, name) for number, _, name in about} == {
+            (self.WRITTEN, None)
+        }
+        if only_written and self.WINDOWS in {pid for _, pid, _ in about}:
+            what = what.replace(UNSEEN, NAMELESS)
+        known = sorted(
+            f"event {number} of process {pid} on {name!r}"
+            for number, pid, name in about
+        )
+        return event._replace(what=", ".join([what, f"first {values}", *known]))
 
     def _path(self, path: str) -> str:
         for device, letter in self.drives.items():
@@ -865,6 +883,12 @@ def is_allowed_outside(path: str, system: System) -> bool:
     )
 
 
+def allowed_nameless(start: Start) -> list[str]:
+    """Find the one file without a name that a pass may include, if it is the only one."""
+    unseen = [path for path in start.writes if path.startswith(UNSEEN)]
+    return unseen if len(unseen) == 1 and unseen[0].startswith(NAMELESS) else []
+
+
 def left_behind(folders: Iterable[Path]) -> list[str]:
     """Find a report, the example's figures or an unexpected file in the app's folders."""
     amounts = [amount.lstrip("£") for amount in FIGURES.values() if "." in amount]
@@ -918,6 +942,7 @@ def judge(start: Start, system: System, app: Path, first: int, said: str) -> Fin
         path: by(programs)
         for path, programs in sorted(start.writes.items())
         if not is_inside(path, system) and not is_allowed_outside(path, system)
+        if path not in allowed_nameless(start)
     }
     unknown = {path for path in outside if path.startswith(UNSEEN) or OR in path}
     failed = [
@@ -977,6 +1002,9 @@ def inventory(start: Start, left: Iterable[str], system: System) -> list[str]:
         f"{'Wrote' if is_inside(path, system) else 'Allowed outside'}: {path} ({who})"
         for path, who in sorted({**others, **written}.items())
         if is_inside(path, system) or is_allowed_outside(path, system)
+    ] + [
+        f"Allowed without a name: {path} ({written[path]})"
+        for path in allowed_nameless(start)
     ]
 
 
@@ -1093,7 +1121,10 @@ def main(app: Path) -> int:
         return 1
     if finding.incomplete:
         return 2
-    print("PASSED: files only in the app's two folders, no request, nothing kept.")
+    print(
+        "PASSED: files only in the app's two folders or allowed above, no request, "
+        "nothing kept."
+    )
     return 0
 
 
