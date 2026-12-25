@@ -32,10 +32,11 @@ h1, h2, p, ul, ol, dl, dd { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 14px; padding: 10px 28px; border-bottom: 1px solid var(--line); background: var(--panel); -webkit-app-region: drag; }
-.top button { -webkit-app-region: no-drag; }
+.top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 14px; white-space: nowrap; -webkit-app-region: drag; }
+.top button { padding: 3px 12px; -webkit-app-region: no-drag; }
 .top .grow { flex: 1; color: var(--muted); }
-[data-platform="darwin"] .top { padding-left: 92px; background: transparent; }
+/* Mostly solid, so that the bar reads well over any desktop. */
+[data-platform="darwin"] .top { padding-left: 92px; background: color-mix(in srgb, var(--panel) 85%, transparent); }
 
 button { font: inherit; font-weight: 600; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--control); background: var(--panel); color: var(--ink); cursor: pointer; }
 button.primary, button[aria-current="page"], button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }

@@ -3,6 +3,7 @@
   import { tick } from "svelte";
   import type { Checks as State, Figures } from "../shell/preload";
   import Checks from "./Checks.svelte";
+  import { watchFrames } from "./frames";
   import Motion from "./Motion.svelte";
 
   const { desktop } = window;
@@ -32,6 +33,13 @@
     },
   );
   desktop.onRecorded(loadChecks);
+  watchFrames(
+    () => view,
+    (doing, gaps) => {
+      // Before the start is recorded there is nothing to show yet.
+      desktop.used(doing, gaps).then(() => (checks ? loadChecks() : undefined), failed);
+    },
+  );
 
   async function savePdf() {
     error = "";

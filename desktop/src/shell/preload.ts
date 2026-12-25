@@ -1,6 +1,6 @@
 // The whole list of what the screens may ask for.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import type { Reading, Results, Run } from "./checks";
+import type { Doing, Reading, Results, Run } from "./checks";
 
 export interface Figures {
   disposals: string;
@@ -39,6 +39,7 @@ const desktop = {
   answer: (kind: Answer, value: string, item?: number | string): Promise<Checks> =>
     ipcRenderer.invoke("answer", kind, value, item),
   ranAnimation: (run: Omit<Run, "hz">): Promise<Checks> => ipcRenderer.invoke("ran-animation", run),
+  used: (doing: Doing, gaps: number[]): Promise<void> => ipcRenderer.invoke("used", doing, gaps),
   reopen: (): Promise<void> => ipcRenderer.invoke("reopen"),
   saveResults: (): Promise<string> => ipcRenderer.invoke("save-results"),
   copySummary: (): Promise<void> => ipcRenderer.invoke("copy-summary"),

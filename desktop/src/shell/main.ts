@@ -1,6 +1,6 @@
 // The window of the test build, and the Python core it starts beside it.
 import { type ChildProcessByStdio, execFileSync, spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { createInterface } from "node:readline";
@@ -69,10 +69,16 @@ const example = join(process.resourcesPath, "example");
 const lookups = { rates: join(cache, "rates.csv"), isins: join(cache, "isins.csv") };
 copyFileSync(join(example, "rates.csv"), lookups.rates);
 copyFileSync(join(example, "isins.csv"), lookups.isins);
-const core: ChildProcessByStdio<Writable, Readable, null> = spawn(
-  join(process.resourcesPath, "core", process.platform === "win32" ? "core.exe" : "core"),
-  { stdio: ["pipe", "pipe", "inherit"], windowsHide: true },
-);
+const coreProgram = join(process.resourcesPath, "core", process.platform === "win32" ? "core.exe" : "core");
+// Many builds carry the same version, so the age of the core's file tells them apart. The installer
+// for Windows keeps no file times, so installing the same build again can count as a new one there.
+// A missing core is no reason to stop here: the window then says that the calculation stopped.
+const opened = `${app.getVersion()} ${statSync(coreProgram, { throwIfNoEntry: false })?.mtimeMs}`;
+const first = results.opened !== opened;
+const core: ChildProcessByStdio<Writable, Readable, null> = spawn(coreProgram, {
+  stdio: ["pipe", "pipe", "inherit"],
+  windowsHide: true,
+});
 const waiting = new Map<number, { resolve: (result: never) => void; reject: (error: Error) => void }>();
 let lastId = 0;
 function ask<T>(request: string, values: Record<string, string> = {}): Promise<T> {
@@ -224,10 +230,16 @@ handle("checks", state);
 handle("add-file", addFile);
 handle("drop-file", (path: string) => (path ? remember(path) : state()));
 handle("answer", answer);
+const frequency = () => screen.getDisplayMatching(window.getBounds()).displayFrequency;
 handle("ran-animation", (run: Omit<checks.Run, "hz">) => {
-  results.animation.push({ ...run, hz: screen.getDisplayMatching(window.getBounds()).displayFrequency });
+  results.animation.push({ ...run, hz: frequency() });
   save();
   return state();
+});
+handle("used", (doing: checks.Doing, gaps: number[]) => {
+  const hz = frequency();
+  results.uses.push({ first, doing, hz, frames: gaps.length, late: checks.lateOf(gaps, hz) });
+  save();
 });
 handle("reopen", () => reopen(5));
 handle("save-results", () => {
@@ -242,8 +254,10 @@ async function afterStart(painted: number): Promise<void> {
   const start = { build: app.getVersion(), screen: sinceCreation(painted), core: await coreReady };
   const boot = mac ? sysctl("kern.bootsessionuuid") : "";
   if (checking) results.starts.push({ kind: "warm", ...start });
+  else if (first) results.starts.push({ kind: "first", ...start });
   else if (results.boot && boot !== results.boot) results.starts.push({ kind: "cold", ...start });
   results.boot = boot;
+  results.opened = opened;
   if (checking) {
     save();
     // The figures go to whoever started the app, and nowhere else.
@@ -302,7 +316,15 @@ app.whenReady().then(async () => {
     title: `${productName}: not for users`,
     width: 1000,
     height: 800,
-    ...(mac && { titleBarStyle: "hiddenInset", vibrancy: "under-window", backgroundColor: "#00000000" }),
+    // The top bar needs this much for its one line.
+    minWidth: 760,
+    ...(mac && {
+      titleBarStyle: "hiddenInset",
+      // Centres the 14-point buttons in the top bar, which theme.css makes 44 high.
+      trafficLightPosition: { x: 20, y: 15 },
+      vibrancy: "under-window",
+      backgroundColor: "#00000000",
+    }),
     webPreferences: { preload: join(__dirname, "preload.js"), sandbox: true, spellcheck: false },
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

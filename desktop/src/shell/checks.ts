@@ -9,7 +9,8 @@ import { build, productName } from "../../package.json";
 // Milliseconds from the creation of the app's first process, or null when the system does not tell
 // when that was.
 export interface Start {
-  kind: "warm" | "cold";
+  // "first" is the first start of this build on this machine.
+  kind: "warm" | "cold" | "first";
   build: string;
   screen: number | null;
   core: number | null;
@@ -21,6 +22,17 @@ export interface Run {
   hz: number;
   reduced: boolean;
   gaps: number[];
+}
+
+// The frames while the window opened, or while the user did something on one of the screens. `late`
+// holds the time before each late frame.
+export type Doing = "opening" | "example" | "motion" | "checks";
+export interface Use {
+  first: boolean;
+  doing: Doing;
+  hz: number;
+  frames: number;
+  late: number[];
 }
 
 // What happened to the remembered files at one start, and whether the system asked the user before
@@ -35,8 +47,11 @@ export interface Results {
   format: 1;
   // Tells a start after a restart from any other. It never leaves the machine.
   boot: string;
+  // Tells the first start of a build from any other. It never leaves the machine either.
+  opened: string;
   starts: Start[];
   animation: Run[];
+  uses: Use[];
   readings: Reading[];
   // Keyed by the item's place in HAND_LIST.
   hand: Record<string, { answer: "" | "works" | "does not"; note: string }>;
@@ -59,8 +74,10 @@ export const NOTE_LIMIT = 100;
 const EMPTY: Results = {
   format: 1,
   boot: "",
+  opened: "",
   starts: [],
   animation: [],
+  uses: [],
   readings: [],
   hand: {},
   words: "",
@@ -78,14 +95,18 @@ export function saveJson(path: string, value: unknown): void {
   renameSync(partial, path);
 }
 
-export const loadResults = (path: string): Results => loadJson(path, EMPTY);
+/** Reads the results. A file of an earlier build lacks what was added since. */
+export const loadResults = (path: string): Results => ({ ...structuredClone(EMPTY), ...loadJson(path, EMPTY) });
 
 const middle = (values: number[]): number => values.toSorted((a, b) => a - b)[values.length >> 1] ?? 0;
+
+export const lateOf = (gaps: number[], hz: number): number[] =>
+  gaps.filter((gap) => gap > (1.5 * 1000) / (hz || 60));
 
 /** Passes when the usual gap is the screen's own and at most two frames came late. */
 export function judgeRun(run: Run): string {
   const usual = middle(run.gaps);
-  const late = run.gaps.filter((gap) => gap > (1.5 * 1000) / (run.hz || 60)).length;
+  const late = lateOf(run.gaps, run.hz).length;
   const figures = `${usual.toFixed(1)} ms at ${run.hz || "an unknown"} Hz, ${late} late of ${run.gaps.length}`;
   if (!run.hz || run.reduced) return `not judged (${run.reduced ? "reduced motion is on" : figures})`;
   const steady = Math.abs(usual - 1000 / run.hz) <= 0.05 * (1000 / run.hz);
@@ -104,10 +125,26 @@ function judgeStarts(starts: Start[], kind: Start["kind"], screen: number, core:
   return `Start-up, ${kind}: ${timed} of 5, ${verdict} (${figures}${untimed ? `, ${untimed} without a time` : ""})`;
 }
 
+/** One line for the opening and for each screen. No limit is agreed for these, so none is judged. */
+function describeUses(uses: Use[]): string[] {
+  const groups = Object.groupBy(uses, ({ first, doing }) => (first ? `${doing}, first start` : doing));
+  return Object.entries(groups).map(([name, these = []]) => {
+    const late = these.flatMap((use) => use.late);
+    const frames = these.reduce((sum, use) => sum + use.frames, 0);
+    // Not Math.max(...late), which fails on a very long list.
+    const longest = late.reduce((a, b) => Math.max(a, b), 0);
+    return `Frames, ${name}: ${late.length} late of ${frames}${late.length ? `, longest wait ${longest} ms` : ""}`;
+  });
+}
+
 /** The lines the Checks screen shows and "Copy summary" copies. */
 export function summary(results: Results, machine: string): string[] {
   return [
     `cgt-calc test build, ${machine}`,
+    ...results.starts
+      .filter(({ kind }) => kind === "first")
+      .map(({ screen, core }) => `Start-up, first: screen ${screen ?? "?"} ms, core ${core ?? "?"} ms`),
+    ...describeUses(results.uses),
     judgeStarts(results.starts, "cold", 1000, 2000),
     judgeStarts(results.starts, "warm", 500, Infinity),
     ...results.animation.map((run, at) => `Animation ${at + 1}, core ${run.core}: ${judgeRun(run)}`),
@@ -159,6 +196,6 @@ export function keptFiles(folders: Record<string, string>): string[] {
 
 /** The results file as it leaves the machine. */
 export function exported(results: Results, machine: Record<string, string>, kept: string[]): object {
-  const { boot: _boot, ...rest } = results;
+  const { boot: _boot, opened: _opened, ...rest } = results;
   return { ...rest, machine, kept, network: "not measured on this machine" };
 }

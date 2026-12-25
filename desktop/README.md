@@ -86,6 +86,27 @@ The recording covers the start only: the app closes itself once the figures are 
 left open does later is not recorded. On Windows, a program can also change an existing file in
 memory and leave the writing to Windows. The recording may not count that as the app's.
 
+## What it measures
+
+The Checks screen shows these figures, and "Save results…" writes them to a file. They stay on the
+computer unless you pass that file on.
+
+- **Start-up:** the time from the creation of the app's process until the window shows its first
+    content, and until the calculation is ready. The first start of each build is recorded by
+    itself. On macOS the first start after each restart of the computer counts as a cold start,
+    unless it is also the build's first. "Run checks" adds five warm starts.
+- **The motion sample:** the time between its frames, while the calculation rests and while it
+    works.
+- **Frames in use:** for the first five seconds of each start, and then for each screen, how many
+    frames came late and the longest wait for one. A frame is late after one and a half times the
+    screen's usual interval; 60 Hz is assumed if the system does not tell the rate. A stretch ends
+    one second after the last key, click, scroll or change of size. No limit is agreed, so these
+    figures have no pass or miss. If the app closes during the first five seconds, as it does in
+    "Run checks", or before a stretch ends, those frames are not recorded.
+
+The first start does not include what the system does before it creates the app's process, such as
+checking a new download. A delay between a key or click and the next frame is not counted either.
+
 ## What it keeps
 
 |         | Kept data                                           | What it can make again                 |

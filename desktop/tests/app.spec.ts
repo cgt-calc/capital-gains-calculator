@@ -211,6 +211,100 @@ test("only a start with a time counts towards a pass", ({ folder }) => {
   expect(line("cold", [...five(300, 450), [null, 2000]])).toContain("5 of 5, pass");
 });
 
+// What the first builds wrote: nothing about frames in use, or about which build was opened.
+const start = { build: version, screen: 377, core: 325 };
+const older = {
+  format: 1,
+  boot: "",
+  starts: [{ kind: "warm", ...start }],
+  animation: [],
+  readings: [],
+  hand: { 0: { answer: "works", note: "Too wide" } },
+  words: "Kept",
+  verdict: "change",
+};
+
+test("the first start and the frames are told by screen", ({ folder }) => {
+  const file = join(folder, "checks.json");
+  writeFileSync(file, JSON.stringify(older));
+  const results = checks.loadResults(file);
+  expect(checks.summary(results, "").filter((line) => /first|Frames/.test(line))).toEqual([]);
+
+  // At 120 Hz a frame comes every 8.33 ms, and counts as late after 12.5 ms.
+  expect(checks.lateOf([8.3, 12.5, 12.6, 90], 120)).toEqual([12.6, 90]);
+  results.starts.push({ kind: "first", ...start, screen: 2400, core: null });
+  const use = { first: false, doing: "motion" as const, hz: 120 };
+  results.uses = [
+    { ...use, first: true, doing: "opening", frames: 500, late: [12.6, 90] },
+    { ...use, frames: 200, late: [] },
+    { ...use, frames: 100, late: [30, 20] },
+    { ...use, doing: "example", frames: 50, late: [] },
+  ];
+  expect(checks.summary(results, "").filter((line) => /first|Frames/.test(line))).toEqual([
+    "Start-up, first: screen 2400 ms, core ? ms",
+    "Frames, opening, first start: 2 late of 500, longest wait 90 ms",
+    "Frames, motion: 2 late of 300, longest wait 30 ms",
+    "Frames, example: 0 late of 50",
+  ]);
+});
+
+test("a new build adds its first start and a stutter to what an earlier build recorded", async ({
+  home,
+  open,
+}) => {
+  test.setTimeout(90_000);
+  // On macOS the app uses its real folders, which the tests before this one have used too.
+  const ownHome = process.platform !== "darwin";
+  if (ownHome) {
+    const data = join(home, process.platform === "win32" ? "" : ".local/share", productName);
+    mkdirSync(data, { recursive: true });
+    writeFileSync(join(data, "checks.json"), JSON.stringify(older));
+  }
+  const app = await open();
+  const page = await app.firstWindow();
+  const recorded = async (from: Page) => (await from.evaluate(() => window.desktop.checks())).results;
+  /** Waits for the next stretch on this screen, after the first `known`. */
+  const ended = async (from: Page, doing: string, known: number) => {
+    const found = async () => (await recorded(from)).uses.slice(known).find((use) => use.doing === doing);
+    await expect.poll(found, { timeout: 15_000 }).toBeDefined();
+    return (await found())!;
+  };
+  const show = (name: string) => page.getByRole("button", { name, exact: true }).click();
+
+  const before = (await recorded(page)).uses.length;
+  const opening = await ended(page, "opening", before);
+  await show("Motion");
+  // Holds the page up, as a slow piece of code would, until the late frame is drawn.
+  await page.evaluate(() => {
+    const until = performance.now() + 1000;
+    while (performance.now() < until);
+    return new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+  });
+  await show("Checks");
+  const words = page.getByRole("textbox", { name: "What you think of it" });
+  await words.pressSequentially(" and typed");
+  const motion = await ended(page, "motion", before);
+  await ended(page, "checks", before);
+  // A frame carries the time it was due, which can be some frames before the page was free again.
+  expect(Math.max(0, ...motion.late)).toBeGreaterThan(500);
+  // The opening takes five seconds, and what is timed after it starts from nothing.
+  expect(motion.frames).toBeLessThan(opening.frames);
+  // The screen shows it too, and leaves alone what is being typed.
+  await expect(page.getByRole("list", { name: "Summary" })).toContainText("Frames, motion");
+  await expect(words).toHaveValue(/ and typed$/);
+
+  const results = await recorded(page);
+  if (ownHome) {
+    expect(opening.first).toBe(true);
+    const { starts, hand, words, verdict } = older;
+    expect(results).toMatchObject({ starts: [...starts, { kind: "first" }], hand, words, verdict });
+  }
+  await app.close();
+  const again = await (await open()).firstWindow();
+  expect((await ended(again, "opening", (await recorded(again)).uses.length)).first).toBe(false);
+  expect((await recorded(again)).starts).toEqual(results.starts);
+});
+
 test("the checks run by themselves", async ({ app, page, folder }) => {
   test.setTimeout(90_000);
   const pictures = [join(folder, "source.png"), join(folder, "system.png")];
@@ -316,12 +410,23 @@ test("remembered files are read at each start, and the results do not say where 
   await show("Save results…");
   await expect(page.getByText("Saved results.json")).toBeVisible();
   const text = readFileSync(saved, "utf8");
-  expect(JSON.parse(text)).toMatchObject({ words: "Quick to open", verdict: "go on" });
-  const lines = await page.getByRole("list", { name: "Summary" }).getByRole("listitem").allInnerTexts();
-  await show("Copy summary");
-  await expect(page.getByText("Copied")).toBeVisible();
-  const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
-  expect(copied).toBe(lines.join("\n"));
+  const results: checks.Results = JSON.parse(text);
+  expect(results).toMatchObject({ words: "Quick to open", verdict: "go on" });
+  // The newer build is packed around the same core, and still has a first start of its own.
+  if (process.platform !== "darwin") {
+    const firsts = results.starts.filter(({ kind }) => kind === "first").map(({ build }) => build);
+    expect(firsts).toEqual(newer ? [version, "0.0.2"] : [version]);
+  }
+  for (const own of ["boot", "opened"]) expect(results).not.toHaveProperty(own);
+  const summary = page.getByRole("list", { name: "Summary" }).getByRole("listitem");
+  let copied = "";
+  // Again if the frames of the last click were added in between.
+  await expect(async () => {
+    await show("Copy summary");
+    await expect(page.getByText("Copied")).toBeVisible();
+    copied = await app.evaluate(({ clipboard }) => clipboard.readText());
+    expect(copied).toBe((await summary.allInnerTexts()).join("\n"));
+  }).toPass();
   for (const secret of [homedir(), home, folder, userInfo().username, secretName, "25,170.57"]) {
     // As JSON writes it, which doubles the backslashes of Windows.
     expect(text + JSON.stringify(copied)).not.toContain(JSON.stringify(secret).slice(1, -1));
