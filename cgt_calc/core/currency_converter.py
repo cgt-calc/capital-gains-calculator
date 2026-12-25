@@ -351,7 +351,9 @@ class CurrencyConverter:
 
         def failed(problem: str) -> ExternalApiError:
             """Say what went wrong, then what to do, the same way for every failure."""
-            return ExternalApiError(url, problem, advice)
+            return ExternalApiError(
+                url, problem, advice, service="HMRC", currency=currency, date=date
+            )
 
         try:
             response = self.session.get(url, timeout=10)

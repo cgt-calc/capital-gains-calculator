@@ -27,11 +27,13 @@ from .exceptions import (
     CalculatedAmountDiscrepancyError,
     CalculationError,
     CurrencyMismatchError,
+    InteractiveInputRequiredError,
     InvalidTransactionError,
     IsinMissingError,
     PriceMissingError,
     QuantityMissingError,
     QuantityNotPositiveError,
+    Shortfall,
     SymbolMissingError,
     UnclassifiedGiftError,
     raw_file_to_add_to,
@@ -841,9 +843,13 @@ class TransactionIngester:
         symbol = get_symbol_or_fail(transaction)
         quantity = self._pooled_quantity(transaction)
 
-        recorded = self.spin_off_handler.get_spin_off_source(
-            symbol, transaction.date, self.run.portfolio
-        )
+        try:
+            recorded = self.spin_off_handler.get_spin_off_source(
+                symbol, transaction.date, self.run.portfolio
+            )
+        except InteractiveInputRequiredError as err:
+            err.transaction = transaction
+            raise
         renames = self.history.rename_list.get(transaction.date, {})
         # Which holding a row is about, rather than which spelling it used.
         holding = end_name(renames, symbol)
@@ -1006,6 +1012,7 @@ class TransactionIngester:
                     transaction,
                     self._covered_lower_down(symbol, transaction, Decimal(0)),
                 ),
+                shortfall=Shortfall(available=Decimal(0), wanted=None),
             )
         if quantity is None or quantity <= 0:
             raise QuantityNotPositiveError(transaction)
@@ -1022,6 +1029,7 @@ class TransactionIngester:
                     available,
                     self._covered_lower_down(symbol, transaction, available),
                 ),
+                shortfall=Shortfall(available=available, wanted=pooled_quantity),
             )
 
         amount = get_amount_or_fail(transaction)

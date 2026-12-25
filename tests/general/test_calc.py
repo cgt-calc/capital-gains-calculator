@@ -47,6 +47,7 @@ from cgt_calc.core.exceptions import (
     IsinMissingError,
     PriceMissingError,
     QuantityNotPositiveError,
+    Shortfall,
 )
 from cgt_calc.core.isin_converter import IsinConverter
 from cgt_calc.core.model import (
@@ -4424,8 +4425,12 @@ def test_a_rename_day_sale_above_a_purchase_is_not_blamed_on_the_order() -> None
         InvalidTransactionError,
         match=r"^Tried to sell 151 NEW on 2024-05-10, but the holding is 150\."
         r" Check that the history includes the purchase",
-    ):
+    ) as excinfo:
         get_report(calculator, _rename_day_rows("NEW", ("rename", "sell", "buy"), 151))
+
+    assert excinfo.value.shortfall == Shortfall(
+        available=Decimal(150), wanted=Decimal(151)
+    )
 
 
 def test_a_holding_renamed_to_two_names_on_a_trading_day_is_refused() -> None:

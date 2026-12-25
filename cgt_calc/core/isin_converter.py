@@ -770,7 +770,7 @@ class IsinConverter:
                 msg += f"Server response: {response_text}. "
             msg += "Try again later or, if you're confident about the ticker, add it "
             msg += f"manually to {self.isin_translation_file}. Error: {err}"
-            raise ExternalApiError(url, msg) from err
+            raise ExternalApiError(url, msg, service="OpenFIGI", isin=isin) from err
 
         if not json_response or "data" not in json_response[0]:
             LOGGER.warning(
