@@ -28,9 +28,10 @@ class RejectedInput(NamedTuple):
 class Shortfall(NamedTuple):
     """What a disposal was refused for: the units available and those wanted.
 
-    `wanted` is None where nothing is held, which is found before the row's
-    quantity is checked. `available` counts the day's purchases too on a day
-    that renames the holding, so it is not always what was held.
+    `wanted` is None where the refusal comes before the row's quantity is
+    checked, as it does for a share never held. `available` counts the day's
+    purchases too on a day that renames the holding, so it is not always what
+    was held.
     """
 
     available: Decimal
@@ -169,7 +170,8 @@ class InvalidTransactionError(CgtError):
         phrase used to be appended instead, so every message had to end
         mid-sentence, and a message of several sentences had the phrase
         joined onto its last instruction. `shortfall` is set only where a
-        disposal needs more units than there are.
+        disposal needs more units than there are, and not for a gift or a
+        transfer.
         """
         self.transaction = transaction
         self.shortfall = shortfall

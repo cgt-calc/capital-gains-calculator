@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal, localcontext
+import io
 import logging
 from pathlib import Path
 import shutil
@@ -110,7 +111,8 @@ def test_a_disposal_of_more_than_is_held_gives_the_counts_and_the_row(
 
     error = _stop(raw_file)
 
-    assert isinstance(error, InvalidTransactionError)
+    # Not a subclass: --verbose prints the name.
+    assert type(error) is InvalidTransactionError
     assert error.shortfall == shortfall
     transaction = error.transaction
     assert (transaction.symbol, transaction.quantity) == (share, Decimal(quantity))
@@ -190,10 +192,11 @@ def test_each_file_that_is_no_export_is_given_with_its_own_reason(
 ) -> None:
     """The pairs follow the message, without its other problems or its advice.
 
-    Given among them are a good file twice, which is a conflict and not a file
-    that cannot be read, and a PDF beside the Hargreaves Lansdown summary it
-    belongs to, which is accepted. The other PDF is given first and comes last,
-    as it waits until every summary is known.
+    Most of the files are in a folder, and each pair names the file, not the
+    folder that was given. Given among them are a good file twice, which is a
+    conflict and not a file that cannot be read, and a PDF beside the Hargreaves
+    Lansdown summary it belongs to, which is accepted. The other PDF is given
+    first and comes last, as it waits until every summary is known.
     """
     monkeypatch.chdir(tmp_path)
     good = _write(Path("good.csv"), RAW_HEADER, "2023-05-02,BUY,AAA,4,5,0,GBP")
@@ -206,25 +209,23 @@ def test_each_file_that_is_no_export_is_given_with_its_own_reason(
         pdf.write_bytes(b"%PDF-1.4\n")
     workbook = Path("book.xlsx")
     workbook.write_bytes(b"PK\x03\x04")
-    # Text in neither UTF-8 nor Windows-1252, then in Windows-1252 only.
-    neither = Path("neither.csv")
-    neither.write_bytes(b"\x81\n")
-    pounds = Path("pounds.csv")
-    pounds.write_bytes(b"\xa35\n")
-    empty = _write(Path("empty.csv"))
+    folder = Path("folder")
     sharesight = TESTS / "sharesight/data/inputs"
     both = _write(
-        Path("both.csv"),
+        folder / "both.csv",
         (sharesight / "All Trades Report - Test.csv").read_text(encoding="utf-8"),
         (sharesight / "Taxable Income Report - Test.csv").read_text(encoding="utf-8"),
     )
-    spin_offs = _write(Path("spin_offs.csv"), "dst,src", "NEW,OLD")
-    unknown = _write(Path("unknown.csv"), "a,b", "1,2")
+    empty = _write(folder / "empty.csv")
+    # Text in neither UTF-8 nor Windows-1252, then in Windows-1252 only.
+    neither = folder / "neither.csv"
+    neither.write_bytes(b"\x81\n")
+    pounds = folder / "pounds.csv"
+    pounds.write_bytes(b"\xa35\n")
+    spin_offs = _write(folder / "spin_offs.csv", "dst,src", "NEW,OLD")
+    unknown = _write(folder / "unknown.csv", "a,b", "1,2")
 
-    error = _stop(
-        *(note, workbook, neither, pounds, empty, both),
-        *(good, good, spin_offs, summary, accepted, unknown),
-    )
+    error = _stop(note, workbook, good, good, folder, summary, accepted)
 
     not_utf_8 = (
         "this file is not UTF-8 text. Save it as UTF-8, or use the original file "
@@ -238,29 +239,32 @@ def test_each_file_that_is_no_export_is_given_with_its_own_reason(
                 "and pass that."
             ),
         ),
-        (neither, f"While parsing neither.csv: {not_utf_8}"),
-        (pounds, f"While parsing pounds.csv: {not_utf_8}"),
-        (
-            empty,
-            "empty.csv is empty, so cgt-calc cannot tell which broker it is from.",
-        ),
-        (
-            both,
-            (
-                "both.csv matches more than one format: a Sharesight All Trades Report, "
-                "a Sharesight Taxable Income Report."
-            ),
-        ),
     ]
     after_it = [
         (
-            spin_offs,
+            both,
             (
-                "spin_offs.csv is a spin-offs file, not a broker export: pass it with "
-                "--spin-offs-file."
+                "folder/both.csv matches more than one format: a Sharesight All Trades "
+                "Report, a Sharesight Taxable Income Report."
             ),
         ),
-        (unknown, "unknown.csv is not recognised."),
+        (
+            empty,
+            (
+                "folder/empty.csv is empty, so cgt-calc cannot tell which broker it is "
+                "from."
+            ),
+        ),
+        (neither, f"While parsing {neither}: {not_utf_8}"),
+        (pounds, f"While parsing {pounds}: {not_utf_8}"),
+        (
+            spin_offs,
+            (
+                "folder/spin_offs.csv is a spin-offs file, not a broker export: move it "
+                "out of folder and pass it with --spin-offs-file."
+            ),
+        ),
+        (unknown, "folder/unknown.csv is not recognised."),
         (
             note,
             (
@@ -343,6 +347,34 @@ def test_inputs_that_only_conflict_reject_no_file(
     )
 
     assert str(error).startswith(f"cgt-calc cannot use every INPUT:\n  {problem}")
+    assert error.rejected_inputs == ()
+
+
+@pytest.mark.parametrize(
+    ("export", "others"),
+    [
+        pytest.param(
+            "trading212/data/2024/inputs/transactions.csv",
+            (),
+            id="format read from a folder",
+        ),
+        pytest.param(
+            "schwab/data/schwab_transactions.csv",
+            ("schwab/data/2023/transactions.csv",),
+            id="format whose files are read together",
+        ),
+    ],
+)
+def test_an_export_that_must_be_saved_first_is_not_rejected(
+    monkeypatch: pytest.MonkeyPatch, export: str, others: tuple[str, ...]
+) -> None:
+    """The export can be read. Only standard input is wrong for it."""
+    text = (TESTS / export).read_text(encoding="utf-8")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(text))
+
+    error = _stop(Path("-"), *(TESTS / other for other in others))
+
+    assert str(error).endswith("save it to a file and pass that.")
     assert error.rejected_inputs == ()
 
 
