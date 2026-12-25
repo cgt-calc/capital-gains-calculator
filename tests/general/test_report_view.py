@@ -275,19 +275,20 @@ def test_the_running_totals_add_up_the_rounded_events() -> None:
 
 
 @pytest.mark.parametrize(
-    ("key", "net_proceeds", "gain", "cost"),
+    ("key", "rule_type", "net_proceeds", "fees", "gain", "cost"),
     [
         # 597 after 3 of fees is 600 of proceeds. The cost includes the fees.
-        ("sell$FOO", "597", "195", "405.00"),
-        ("sell$FOO", "597", "-20", "620.00"),
-        ("gift$FOO", "597", "-20", "620.00"),
-        ("gift-unconnected$FOO", "597", "195", "405.00"),
-        ("option$META call", "597", "195", "405.00"),
+        ("sell$FOO", RuleType.SECTION_104, "597", "3", "195", "405.00"),
+        ("sell$FOO", RuleType.SECTION_104, "597", "3", "-20", "620.00"),
+        ("gift$FOO", RuleType.SECTION_104, "597", "3", "-20", "620.00"),
+        ("gift-unconnected$FOO", RuleType.SECTION_104, "597", "3", "195", "405.00"),
+        # A grant records its proceeds before the fees, and the fees as cost only.
+        ("option$META call", RuleType.OPTION, "600", "0", "195", "405.00"),
         # 18.554 less a gain of 5.554 shows as 18.55 - 5.55.
-        ("sell$FOO", "15.554", "5.554", "13.00"),
+        ("sell$FOO", RuleType.SECTION_104, "15.554", "3", "5.554", "13.00"),
         # The exact cost, 13.455, would round to 13.46, but 18.55 - 5.10 is 13.45.
-        ("sell$FOO", "15.554", "5.099", "13.45"),
-        ("exempt$T26", "597", "195", None),
+        ("sell$FOO", RuleType.SECTION_104, "15.554", "3", "5.099", "13.45"),
+        ("exempt$T26", RuleType.SECTION_104, "597", "3", "195", None),
     ],
     ids=[
         "gain",
@@ -301,16 +302,22 @@ def test_the_running_totals_add_up_the_rounded_events() -> None:
     ],
 )
 def test_a_disposal_costs_its_shown_proceeds_less_its_shown_gain(
-    key: str, net_proceeds: str, gain: str, cost: str | None
+    key: str,
+    rule_type: RuleType,
+    net_proceeds: str,
+    fees: str,
+    gain: str,
+    cost: str | None,
 ) -> None:
     """The three figures agree to the penny. An exempt disposal states no cost."""
-    exact_cost = Decimal(net_proceeds) + 3 - Decimal(gain)
+    exact_cost = Decimal(net_proceeds) + Decimal(fees) - Decimal(gain)
     (event,) = _events(
         {
             key: [
                 _entry(
+                    rule_type=rule_type,
                     amount=net_proceeds,
-                    fees="3",
+                    fees=fees,
                     gain=gain,
                     allowable_cost=str(exact_cost),
                 )

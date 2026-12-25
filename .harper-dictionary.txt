@@ -378,6 +378,7 @@ strptime
 subclasses
 subrow
 tablefinder
+TaxRange
 TCGA
 TL0
 Tomé

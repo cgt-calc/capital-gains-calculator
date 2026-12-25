@@ -1,9 +1,9 @@
 """Estimate the Capital Gains Tax on a full year's taxable gain.
 
 `estimate_tax` gives the figures to show. `tax_working` gives the same figures
-with the steps behind them, for the notes the command line prints. Those steps
-are not figures of the report: its dividends or interest, for one, can differ
-from the report's own totals.
+with the steps behind them, for the notes the command line prints. Do not show
+those steps as figures of the report: the dividends and interest added to the
+income, for example, can differ from the report's own totals.
 """
 
 from __future__ import annotations
@@ -33,7 +33,11 @@ _MAX_INCOME: Final = 999_999_999_999
 
 @dataclass(frozen=True)
 class TaxRange:
-    """The least and the most tax due, when the income is not known."""
+    """Two estimates: the whole taxable gain at the basic and at the higher rate.
+
+    The estimate for any income falls within them. It may never reach the lower
+    one, as the gain can be larger than the basic rate limit.
+    """
 
     at_basic_rate: Decimal
     at_higher_rate: Decimal
@@ -85,15 +89,16 @@ def estimate_tax(
 ) -> TaxRange | Decimal | None:
     """Return the estimated tax on the taxable gain, to the penny.
 
-    The rate depends on taxable income. Without the user's income the tax is
-    given at the basic and at the higher rate, and the tax due lies between
-    the two. With it, or when one rate applies whatever the income, the tax is
-    one amount. There is none for part of a tax year, for a taxable gain of
-    zero, or for a year whose annual exempt amount is not known.
+    The rate depends on taxable income. Without the user's income there are two
+    estimates, as `TaxRange` describes. With it, or when one rate applies
+    whatever the income, there is one. There is none for a custom period, even
+    a whole tax year, for a taxable gain of zero, or for a year whose annual
+    exempt amount is not known.
 
     `income` is in whole pounds, before the Personal Allowance and without the
-    income in the report. The exception is dividends before 6 April 2016, which
-    are not added from the report: include their taxable amount in `income`.
+    income in the report, which is added to it here. The exception is dividends
+    before 6 April 2016, which are not added: include their taxable amount in
+    `income`.
     """
     working = tax_working(report, income)
     return None if working is None else working.tax

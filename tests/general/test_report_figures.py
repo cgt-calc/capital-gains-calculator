@@ -134,9 +134,10 @@ def test_the_three_account_example_gives_every_figure(tmp_path: Path) -> None:
     - The year's totals add up the four disposals above.
     - The exempt amount of 12,300 leaves 25170.57 - 12300 = 12870.57 to tax, which
       is 1287.057 at 10% and 2574.114 at 20%.
-    - Dividends: 28.43065 / 1.3303 = 21.37 of excess reported income (30.5 x 0.8957
-      for VUAG and 1.1118 for VNRG). NVDA pays 0.10 and had 0.02 of its 0.14 dollars
-      withheld, 0.01 in pounds.
+    - Dividends: 28.43065 / 1.3303 = 21.3716 of excess reported income (30.5 x
+      0.8957 for VUAG and 1.1118 for VNRG). NVDA paid 0.14 dollars, received as
+      0.10 pounds, after 0.02 dollars of tax. At the same rate the tax is
+      0.02 x 0.10 / 0.14 = 0.0143 pounds. The sum, 21.4859, is rounded once.
     - Interest: (1.2 + 0.2) / 1.3632 = 1.03.
     - With 45,000 of income, 45000 + 21.49 + 1.03 - 12500 = 32522.52 is taxable.
       That leaves 4977.48 of the 37,500 limit, so the tax is 497.748 + 20% of
