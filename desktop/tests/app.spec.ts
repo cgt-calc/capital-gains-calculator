@@ -232,6 +232,8 @@ test("the first start and the frames are told by screen", ({ folder }) => {
 
   // At 120 Hz a frame comes every 8.33 ms, and counts as late after 12.5 ms.
   expect(checks.lateOf([8.3, 12.5, 12.6, 90], 120)).toEqual([12.6, 90]);
+  // Without a rate it is 60 Hz: a frame every 16.67 ms, and late after 25 ms.
+  expect(checks.lateOf([25, 25.1], 0)).toEqual([25.1]);
   results.starts.push({ kind: "first", ...start, screen: 2400, core: null });
   const use = { first: false, doing: "motion" as const, hz: 120 };
   results.uses = [
@@ -246,6 +248,10 @@ test("the first start and the frames are told by screen", ({ folder }) => {
     "Frames, motion: 2 late of 300, longest wait 30 ms",
     "Frames, example: 0 late of 50",
   ]);
+  // A first start has no limit, so it is no cold start either, however slow.
+  expect(checks.summary(results, "")).toContain(
+    "Start-up, cold: 0 of 5, incomplete (slowest screen 0 ms, slowest core 0 ms)",
+  );
 });
 
 test("a new build adds its first start and a stutter to what an earlier build recorded", async ({

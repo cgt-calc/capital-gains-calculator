@@ -64,7 +64,8 @@ new, unique name in your Downloads and Documents folders, and remove it at the e
 operating system records the app's first start, with every process it creates. The same recording
 must also catch a stray file and requests planted in a copy of the app, or the result does not
 count. It needs administrator rights and a machine where the app has never been started, so it is
-meant for the GitHub workflow in `.github/workflows/desktop.yml`:
+meant for the GitHub workflow in `.github/workflows/desktop.yml`. Use Python 3.14, as that workflow
+does. No other version has been tried. This starts the recorder:
 
 ```shell
 python tests/record.py /path/to/the/app
@@ -79,8 +80,9 @@ names them. Devices and pipes are listed there too, as they are not files.
 On Windows a pass can also include one file that the recording could not name. It is listed as
 `Allowed without a name`, and only if the recording shows no program that opened or closed it, and
 shows that Windows itself wrote to it too. What that file is has not been proven. A second file
-without a name makes the result `INCOMPLETE`, and so does a missing or partial list of the files
-that were open before the recording.
+without a name makes the result `INCOMPLETE`. So does a missing list of the files that were open
+before the recording, or an entry in it that does not say which file it is about. The same goes if
+Windows lost any events, or buffers full of them, or does not say whether it did.
 
 The recording covers the start only: the app closes itself once the figures are shown. What a window
 left open does later is not recorded. On Windows, a program can also change an existing file in
@@ -92,9 +94,12 @@ The Checks screen shows these figures, and "Save results…" writes them to a fi
 computer unless you pass that file on.
 
 - **Start-up:** the time from the creation of the app's process until the window shows its first
-    content, and until the calculation is ready. The first start of each build is recorded by
-    itself. On macOS the first start after each restart of the computer counts as a cold start,
-    unless it is also the build's first. "Run checks" adds five warm starts.
+    content, and until the calculation is ready. A start counts as a first start, and gets a line of
+    its own, if no start is recorded yet or the last recorded one was of another build. The app
+    remembers only that last build, so going back to an earlier one gives another first start. On
+    Windows, installing the same build again can do so too. On macOS the first start after each
+    restart of the computer counts as a cold start, unless it is a first start already. "Run checks"
+    adds five warm starts.
 - **The motion sample:** the time between its frames, while the calculation rests and while it
     works.
 - **Frames in use:** for the first five seconds of each start, and then for each screen, how many
@@ -102,10 +107,15 @@ computer unless you pass that file on.
     screen's usual interval; 60 Hz is assumed if the system does not tell the rate. A stretch ends
     one second after the last key, click, scroll or change of size. No limit is agreed, so these
     figures have no pass or miss. If the app closes during the first five seconds, as it does in
-    "Run checks", or before a stretch ends, those frames are not recorded.
+    "Run checks", or before a stretch ends, those frames are not recorded. Each line adds up the
+    frames of all the builds you have used, not only of the one that is open.
 
 The first start does not include what the system does before it creates the app's process, such as
 checking a new download. A delay between a key or click and the next frame is not counted either.
+
+The screen also lists checks to do by hand. One is "The top bar lets the desktop's colours through".
+On macOS the bar is meant to be nearly solid, so expect no more than a hint of those colours. Choose
+"Works" if the bar looks right to you.
 
 ## What it keeps
 

@@ -9,6 +9,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import subprocess
@@ -22,7 +23,7 @@ from unittest import mock
 import record
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
 if sys.platform == "win32":
     import _winapi
@@ -38,7 +39,7 @@ SYSTEM = record.System(
     "resources",
     [],
     (LEFT,),
-    ((str(OWN), "start"),),
+    ((re.escape(str(OWN)), "start"),),
 )
 FIRST, CORE, HELPER = 10, 11, 12
 SAID = json.dumps({"pid": FIRST, "figures": record.FIGURES})
@@ -143,7 +144,7 @@ class JudgeTest(unittest.TestCase):
             start = record.follow(events, FIRST, f"/app/{record.NAME}")
             return record.judge(start, system, Path("/app"), FIRST, SAID).failed
 
-        # These are all that three recordings on macOS had.
+        # These are all that the recordings on macOS had.
         seen = [
             (FIRST, window),
             (FIRST, f"{window}/com.apple.metalfe"),
@@ -177,12 +178,36 @@ class JudgeTest(unittest.TestCase):
                 for pid in (FIRST, CORE, HELPER)
                 if pid != writer
             ),
+            # A dot in a name stands for nothing but itself.
+            *(
+                (writer, f"{path[:at]}-{path[at + 1 :]}")
+                for writer, path in seen
+                for at, sign in enumerate(path)
+                if sign == "."
+            ),
             (CORE, str(recent)),
             (FIRST, str(recent)),
             (FIRST, str(settings)),
             (FIRST, f"{window}/figures.csv"),
-            (HELPER, f"{metal}/32023/figures.csv"),
-            (HELPER, f"{metal}/32023/more/libraries.data"),
+            # A folder there has one number or two for its name, and only its own two files.
+            *(
+                (HELPER, f"{metal}/{path}")
+                for path in (
+                    "figures.csv",
+                    "32023.csv",
+                    "32023_",
+                    "more/libraries.data",
+                    "more_11/functions.data",
+                    "16777239_more/functions.data",
+                    "32023/figures.csv",
+                    "32023/libraries.pdf",
+                    "32023/libraries.data.csv",
+                    "32023/functions.data",
+                    "32023/more/libraries.data",
+                    "16777239_11/functions.pdf",
+                    "16777239_11/libraries.list",
+                )
+            ),
             (HELPER, f"{helper}.GPU"),
         ]
         for pid, path in others:
@@ -655,15 +680,29 @@ def closed(file: str, key: str) -> str:
     return traced("Kernel-File", 14, 7, FileObject=file, FileKey=key)
 
 
-def was_open(key: str, path: str, kind: int = 36) -> str:
-    """Write one event of the older kind, which lists the open files at the end."""
+# The kinds of the system's older events.
+ABOUT_FILES = "{90cbdc39-4a3e-11d1-84f4-0000f80464e3}"
+ABOUT_THREADS = "{3d6fa8d1-fe05-11d0-9dda-00c04fd7ba7c}"
+# What the first event says of a recording that lost nothing, padded as Windows does it.
+WHOLE = {"EventsLost": "       0", "BuffersLost": "       0"}
+
+
+def older(number: int = 36, kind: str = ABOUT_FILES, **values: str) -> str:
+    """Write one of those. Number 36 about files lists one that is open at the end."""
+    data = "".join(f'<Data Name="{name}">{one}</Data>' for name, one in values.items())
+    space = "http://schemas.microsoft.com/win/2004/08/events"
     return (
-        '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System>'
+        f'<Event xmlns="{space}/event"><System>'
         '<Provider Guid="{9e814aad-3204-11d2-9a82-006008a86939}"/><EventID>0</EventID>'
-        f'<Opcode>{kind}</Opcode><Execution ProcessID="4"/></System><EventData>'
-        f'<Data Name="FileObject">{key}</Data><Data Name="FileName">{path}</Data>'
-        "</EventData></Event>"
+        f'<Opcode>{number}</Opcode><Execution ProcessID="4"/></System>'
+        f'<EventData>{data}</EventData><ExtendedTracingInfo xmlns="{space}/trace">'
+        f"<EventGuid>{kind}</EventGuid></ExtendedTracingInfo></Event>"
     )
+
+
+def was_open(key: str, path: str) -> str:
+    """Write that a file was open."""
+    return older(FileObject=key, FileName=path)
 
 
 class EventTracingTest(unittest.TestCase):
@@ -678,11 +717,11 @@ class EventTracingTest(unittest.TestCase):
         *events: str,
         before: tuple[str, ...] = (was_open("0x900", r"\Device\Else\$Synthetic.csv"),),
         call: Callable[..., None] = lambda *_: None,
-        losses: tuple[str | None, str | None] = ("0", "0"),
+        losses: Sequence[Mapping[str, str]] = (WHOLE, WHOLE),
     ) -> Iterator[record.EventTracing]:
         """Stand in for a machine with one disk, with these events and open files.
 
-        `losses` is how many events Windows says it lost, of the open files and of the rest.
+        `losses` is how much Windows says it lost, of the open files and of the rest.
         """
 
         def name_of(drive: str, buffer: ctypes.Array[ctypes.c_wchar], _: int) -> int:
@@ -697,8 +736,7 @@ class EventTracingTest(unittest.TestCase):
             mock.patch.object(ctypes, "windll", system, create=True),
         ):
             files = {"open.xml": before, "all.xml": events}
-            for (name, content), lost in zip(files.items(), losses, strict=True):
-                told = {} if lost is None else {"EventsLost": lost}
+            for (name, content), told in zip(files.items(), losses, strict=True):
                 head = traced("Kernel-EventTracing", 0, **told)
                 text = f"<Events>{head}{''.join(content)}</Events>"
                 (Path(folder) / name).write_text(text, encoding="utf-8")
@@ -802,14 +840,20 @@ class EventTracingTest(unittest.TestCase):
         before = (
             was_open("0x10", path),
             # The end of a file, which is no open one.
-            was_open("0x20", rf"{self.DISK}\deleted", kind=35),
+            older(35, FileObject="0x20", FileName=rf"{self.DISK}\deleted"),
+            # The same number about something else, with and without values like a file's.
+            older(kind=ABOUT_THREADS, FileObject="0x30", FileName=rf"{self.DISK}\else"),
+            older(kind=ABOUT_THREADS),
         )
-        events = [wrote("0xF0", key) for key in ("0x10", "0x20")]
+        events = [wrote("0xF0", key) for key in ("0x10", "0x20", "0x30")]
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
-            known, unknown = [what for _, _, what in self.read(*events, before=before)]
+            known, *unknown = [what for _, _, what in self.read(*events, before=before)]
         assert known == r"C:\$Mft"
-        assert unknown.startswith(f"{record.UNSEEN}: 0x20")
+        assert [what.partition(" (")[0] for what in unknown] == [
+            f"{record.UNSEEN}: 0x20",
+            f"{record.UNSEEN}: 0x30",
+        ]
         # The list is of every program's files, so the public log gets no name from it.
         assert said.getvalue() == "Open before: 1 files.\n"
 
@@ -868,8 +912,10 @@ class EventTracingTest(unittest.TestCase):
 
         none, unread = "the list of open files is empty", "cannot be read: "
         no_number = "invalid literal for int() with base 0: '?'"
-        not_said = "does not say whether events were lost"
-        cases = {
+        path = r"\Device\Else\a"
+        unusable = ("open files listed without a key or name: 1",)
+        again = traced("Kernel-EventTracing", 0, EventsLost="0", BuffersLost="3")
+        cases: dict[str, tuple[dict[str, Any], tuple[str, ...]]] = {
             "refused": (
                 {"call": refuse},
                 (
@@ -878,32 +924,43 @@ class EventTracingTest(unittest.TestCase):
                 ),
             ),
             "empty": ({"before": ()}, (none,)),
-            "without a name": ({"before": (was_open("0x10", "", kind=35),)}, (none,)),
-            "list not whole": (
-                {"losses": ("3", "0")},
-                ("the list of open files lost 3 events",),
-            ),
-            "list perhaps not whole": (
-                {"losses": (None, "0")},
-                (f"the list of open files {not_said}",),
-            ),
-            "recording not whole": (
-                {"losses": ("0", "3")},
-                ("the recording lost 3 events",),
-            ),
-            "recording perhaps not whole": (
-                {"losses": ("0", None)},
-                (f"the recording {not_said}",),
+            "without an open one": (
+                {"before": (older(35, FileObject="0x10", FileName=""),)},
+                (none,),
             ),
             "not readable": (
-                {
-                    "before": tuple(
-                        was_open(key, r"\Device\Else\a") for key in ("1", "?")
-                    )
-                },
+                {"before": (was_open("1", path), was_open("?", path))},
                 (f"the list of open files {unread}{no_number}",),
             ),
+            # A file can have more than one event that counts, and each of them matters.
+            "a later count": (
+                {"before": (was_open("0x900", path), again)},
+                ("the list of open files lost 3 buffers",),
+            ),
         }
+        # Each of these could be about the file that has no name in the recording.
+        rows = {
+            "an empty name": was_open("0x10", ""),
+            "no name": older(FileObject="0x10"),
+            "no key": older(FileName=path),
+            "key 0": was_open("0x0", path),
+            "no values": older(),
+            "an empty kind": older(kind=""),
+            "no kind": older().replace("EventGuid", "Else"),
+        }
+        for name, row in rows.items():
+            cases[name] = {"before": (was_open("0x900", path), row)}, unusable
+        # Windows counts the lost events and the lost buffers of each file by themselves.
+        for place, file in enumerate(("the list of open files", "the recording")):
+            for parts in ("events", "buffers"):
+                count = f"{parts.title()}Lost"
+                silent = {one: "0" for one in WHOLE if one != count}
+                for told, reason in (
+                    (silent | {count: "1"}, f"{file} lost 1 {parts}"),
+                    (silent, f"{file} does not say whether {parts} were lost"),
+                ):
+                    losses = (told, WHOLE) if place == 0 else (WHOLE, told)
+                    cases[reason] = {"losses": losses}, (reason,)
         for name, (how, lost) in cases.items():
             with self.subTest(name):
                 both = wrote("0xF0", "0x10", 4), wrote("0xF1", "0x10", CORE)
@@ -946,10 +1003,13 @@ class EventTracingTest(unittest.TestCase):
     def test_a_session_that_cannot_be_ended_is_told(self) -> None:
         """The other one is ended all the same."""
         listing, main = record.EventTracing.LISTING, record.EventTracing.SESSION
-        said = io.StringIO()
-        with contextlib.redirect_stderr(said):
-            assert self.ended(*[("stop", listing)] * 2) == [main]
-        assert said.getvalue() == f"{listing} may still be recording: not allowed\n"
+        # In the second case the recording itself also needs a second try, and comes later.
+        for others in ((), (("stop", main),)):
+            said = io.StringIO()
+            with self.subTest(others), contextlib.redirect_stderr(said):
+                assert self.ended(*[("stop", listing)] * 2, *others) == [main]
+                told = f"{listing} may still be recording: not allowed\n"
+                assert said.getvalue() == told
 
     def ended(self, *refused: tuple[str, str]) -> list[str]:
         """Tell which sessions a recording ends if each of these steps fails once."""

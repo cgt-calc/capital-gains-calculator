@@ -533,6 +533,8 @@ class EventTracing(Recorder):
     WINDOWS = 4
     # The one session that can list the open files, and what it has to watch for that.
     LISTING, DISK_AND_FILE_NAMES, LISTED = "NT Kernel Logger", "0x300", "36"
+    # Events of other kinds have that number too, such as a change of thread.
+    ABOUT_FILES = "{90cbdc39-4a3e-11d1-84f4-0000f80464e3}"
     ROOM = ("-ow", "-bs", "1024", "-nb", "64", "512")
     SPACE = "{http://schemas.microsoft.com/win/2004/08/events/event}"
 
@@ -586,16 +588,25 @@ class EventTracing(Recorder):
 
     def _name_open_files(self) -> None:
         """Read the list from before the recording."""
+        unusable = 0
         try:
-            for system, values in self._read("open", "the list of open files"):
-                named = {"FileObject", "FileName"} <= values.keys()
-                if named and system.findtext(f"{self.SPACE}Opcode") == self.LISTED:
-                    # What is called the object here is the key of the recording's writes.
-                    key = int(values["FileObject"], 0)
-                    self.names[key] = [self._path(values["FileName"])]
+            for system, values, event in self._read("open", "the list of open files"):
+                number = system.findtext(f"{self.SPACE}Opcode")
+                kind = event.findtext("{*}ExtendedTracingInfo/{*}EventGuid")
+                # One that does not say its kind could be about a file.
+                if number != self.LISTED or (kind and kind != self.ABOUT_FILES):
+                    continue
+                # What is called the object here is the key of the recording's writes.
+                key = int(values.get("FileObject", "0"), 0)
+                if key and (name := values.get("FileName")):
+                    self.names[key] = [self._path(name)]
+                else:
+                    unusable += 1
         except (OSError, ValueError, ET.ParseError) as error:
             self.lost.append(f"the list of open files cannot be read: {error}")
         else:
+            if unusable:
+                self.lost.append(f"open files listed without a key or name: {unusable}")
             if not self.names:
                 self.lost.append("the list of open files is empty")
         # Only how many: the list is of the whole machine, and most files are not the app's.
@@ -629,7 +640,7 @@ class EventTracing(Recorder):
 
     def _found(self) -> Iterator[tuple[str, str, int, dict[str, str]]]:
         """Return each event's provider, number, process and values."""
-        for system, values in self._read("all", "the recording"):
+        for system, values, _ in self._read("all", "the recording"):
             provider = system.find(f"{self.SPACE}Provider")
             execution = system.find(f"{self.SPACE}Execution")
             if provider is not None and execution is not None:
@@ -639,11 +650,13 @@ class EventTracing(Recorder):
 
     def _read(
         self, name: str, what: str
-    ) -> Iterator[tuple[ET.Element, dict[str, str]]]:
-        """Return what the system says of each event, and the event's values."""
+    ) -> Iterator[tuple[ET.Element, dict[str, str], ET.Element]]:
+        """Return what the system says of each event, its values and the event itself."""
         etl, text = self.raw / f"{name}.etl", self.raw / f"{name}.xml"
         call("tracerpt", etl, "-o", text, "-of", "XML", "-lr", "-y")
-        counted = False
+        # A lost buffer takes its events with it, and those are not among the lost events.
+        counts = {"EventsLost": "events", "BuffersLost": "buffers"}
+        said: set[str] = set()
         for _, element in ET.iterparse(text):  # noqa: S314 - our own recording
             if element.tag != f"{self.SPACE}Event":
                 continue
@@ -653,14 +666,18 @@ class EventTracing(Recorder):
                     str(item.get("Name")): (item.text or "").strip()
                     for item in element.iter(f"{self.SPACE}Data")
                 }
-                if lost := values.get("EventsLost"):
-                    counted = True
-                    if lost != "0":
-                        self.lost.append(f"{what} lost {lost} events")
-                yield system, values
+                for count, parts in counts.items():
+                    if lost := values.get(count):
+                        said.add(count)
+                        if lost != "0":
+                            self.lost.append(f"{what} lost {lost} {parts}")
+                yield system, values, element
             element.clear()
-        if not counted:
-            self.lost.append(f"{what} does not say whether events were lost")
+        self.lost.extend(
+            f"{what} does not say whether {parts} were lost"
+            for count, parts in counts.items()
+            if count not in said
+        )
 
     def _event(
         self, provider: str, number: str, pid: int, values: dict[str, str]
@@ -799,8 +816,9 @@ class System(NamedTuple):
     # Where the system's services leave files for an app.
     shared: list[Path]
     # Allowed outside the app's folders: the files that other programs of the system leave for
-    # the app, and the app's own writes, as patterns of a path and of the program that writes
-    # there. A place on macOS is here only if a recording had it.
+    # the app, and the app's own writes, each as a regular expression for the path and a
+    # pattern for the name of the program that writes there. A place on macOS is here only if
+    # a recording had it.
     left: tuple[Path, ...] = ()
     own: tuple[tuple[str, str], ...] = ()
 
@@ -829,19 +847,18 @@ def this_system() -> System:
             # each app.
             (library / "Preferences" / f"{BUNDLE}.plist", recent / f"{BUNDLE}.sfl4"),
             # The drawing library's compiled code, for the window and for one of its helpers.
+            # Every folder with a number for its name had only the two files allowed in it.
             tuple(
-                (f"{caches / BUNDLE}{place}", program)
-                for place, program in {
-                    "": NAME,
-                    "/com.apple.metalfe": NAME,
-                    ".helper": f"{NAME} Helper",
-                    ".helper/com.apple.gpuarchiver": f"{NAME} Helper",
-                    ".helper/com.apple.metalfe": f"{NAME} Helper",
-                    ".helper/com.apple.metal": f"{NAME} Helper",
-                    ".helper/com.apple.metal/*": f"{NAME} Helper",
-                    ".helper/com.apple.metal/*/functions.*": f"{NAME} Helper",
-                    ".helper/com.apple.metal/*/libraries.*": f"{NAME} Helper",
+                (re.escape(str(caches / BUNDLE)) + place, program)
+                for program, places in {
+                    NAME: (r"(/com\.apple\.metalfe)?",),
+                    f"{NAME} Helper": (
+                        r"\.helper(/com\.apple\.(gpuarchiver|metalfe|metal))?",
+                        r"\.helper/com\.apple\.metal/[0-9]+_[0-9]+(/functions\.(data|list))?",
+                        r"\.helper/com\.apple\.metal/[0-9]+(/libraries\.(data|list))?",
+                    ),
                 }.items()
+                for place in places
             ),
         )
     if sys.platform == "win32":
@@ -859,7 +876,9 @@ def this_system() -> System:
             shared,
             # The disk's own table of files and its journal. Windows writes them itself, in
             # the name of whatever program changes a file.
-            own=((f"{disk / '$Mft'}", "*"), (f"{disk / '$LogFile'}", "*")),
+            own=tuple(
+                (re.escape(str(disk / name)), "*") for name in ("$Mft", "$LogFile")
+            ),
         )
     return System(
         Strace,
@@ -917,8 +936,7 @@ def is_allowed_outside(path: str, programs: Iterable[str], system: System) -> bo
         bool(DEVICE.match(path))
         or all(
             any(
-                # Unlike fnmatch, this keeps `*` to one part of the path.
-                Path(path).full_match(place) and fnmatch(name, who)
+                re.fullmatch(place, path) and fnmatch(name, who)
                 for place, who in system.own
             )
             for name in names_of(programs)
