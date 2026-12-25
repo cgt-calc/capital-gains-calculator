@@ -2,9 +2,9 @@
 
 `load` reads the exports, `prepare` runs the first pass over the transactions
 and `calculate` the second, which gives the report. Give `load` and `prepare`
-the same request, and do not run two loads at once in one process: the Schwab
-parser keeps the award prices it read on its class. `inspect` describes files
-without calculating, before there is a request.
+the same request. `inspect` describes files without calculating, before there
+is a request. Run one `load` or `inspect` at a time in a process: the parsers
+keep what they are reading on their classes.
 
 Nothing here prints a result: progress and warnings go to the log. The one
 question is the original ticker of a spin-off with no known source, asked only

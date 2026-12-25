@@ -53,6 +53,16 @@ SHARE_INCOME: Final = frozenset(
     {ActionType.DIVIDEND, ActionType.DIVIDEND_TAX, ActionType.CAPITAL_GAIN}
 )
 SHARE_MOVEMENTS: Final = TRADES | VALUED_TRANSFERS | OTHER_TRANSFERS
+CASH_MOVES: Final = frozenset(
+    {
+        ActionType.INTEREST,
+        ActionType.INTEREST_TAX,
+        ActionType.TRANSFER,
+        ActionType.ADJUSTMENT,
+        ActionType.WIRE_FUNDS_RECEIVED,
+        ActionType.FEE,
+    }
+)
 
 # What a reader can raise on a malformed file besides its own refusal. A failed
 # assertion is a fault in cgt-calc, so it is not here.
@@ -82,9 +92,10 @@ class InspectedFile:
     broker: str | None = None
     # What the file is, such as "a Morgan Stanley Releases Report".
     kind: str | None = None
-    # The transactions the file states. A calculation can count a different
-    # number: it merges, pairs and cancels some, and adds others, such as the tax
-    # withheld from a Trading 212 dividend.
+    # What the broker's reader takes from this file alone. Tax withheld from a
+    # dividend is one of its own for some brokers, such as Freetrade, and not for
+    # others, such as Trading 212. A calculation can count a different number: it
+    # merges, pairs and cancels some, and adds others.
     transactions: int | None = None
     # None when there is no transaction to date.
     first_date: dt.date | None = None
@@ -98,13 +109,16 @@ def inspect(inputs: Sequence[Path]) -> tuple[InspectedFile, ...]:
     A folder gives one answer for each CSV and JSON file directly inside it. A
     path given twice gives two. Nothing is calculated or looked up online, and
     files are not compared: `load` decides whether they can be used together.
-    Do not run it at the same time as a load in one process, because both use
-    the award prices the Schwab parser keeps on its class.
+
+    Run one `inspect` or `load` at a time in a process, because the parsers keep
+    what they are reading on their classes. For several files, make one call
+    with all of them.
 
     Two blank cells leave a row out without a reason, as they do in a
     calculation: a Hargreaves Lansdown `Reference`, which marks a footer, and a
-    Sharesight `Foreign Tax Deducted`. A Schwab vest has the date it was posted,
-    up to six days after the one a calculation takes from an award export.
+    Sharesight `Foreign Tax Deducted`. A vest in a Schwab transaction history has
+    the date it was posted, up to six days after the one a calculation takes from
+    an award export.
     """
     found = [item for argument in inputs for item in _describe_input(argument)]
     # A PDF waits for every other file, because a summary can come after it.
@@ -208,23 +222,30 @@ def _missing_value(
 ) -> str | None:
     """Name the first value the transaction lacks and no other file can supply.
 
-    The calculation refuses it too, but only after every file is loaded. Zero
-    is a value: shares given away can be worth nothing.
+    A calculation refuses most of these too, but only after every file is
+    loaded. It can accept a symbol of spaces, a blank symbol in an award export
+    or a blank market or code in a Sharesight report, and hold the shares under
+    an incomplete name. Zero is a value: shares given away can be worth nothing.
     """
     action = transaction.action
     moves_shares = action in SHARE_MOVEMENTS
-    if not moves_shares and action not in SHARE_INCOME:
-        return None
-    # An award JSON can hold a number here, which its reader keeps as one.
-    symbol = str(transaction.symbol or "")
-    # A Sharesight trade joins its Market and Code cells with a colon.
-    joined = broker is SharesightParser
-    if not all(part.strip() for part in (symbol.split(":") if joined else [symbol])):
-        return "symbol"
+    splits = action is ActionType.STOCK_SPLIT
+    # A fee names the holding whose cost it adds to.
+    names_shares = moves_shares or splits or action is ActionType.FEE
+    if names_shares or action in SHARE_INCOME:
+        # An award JSON can hold a number here, which its reader keeps as one.
+        symbol = str(transaction.symbol or "")
+        # A Sharesight trade joins its Market and Code cells with a colon.
+        parts = symbol.split(":") if broker is SharesightParser else [symbol]
+        if not all(part.strip() for part in parts):
+            return "symbol"
     # An award export's blank quantity is read as 0.
     if moves_shares and (transaction.quantity is None or transaction.quantity <= 0):
         return "quantity above 0"
-    if action in TRADES | SHARE_INCOME and transaction.amount is None:
+    # A consolidation takes shares away, so its quantity is negative.
+    if splits and transaction.quantity is None:
+        return "quantity"
+    if action in TRADES | SHARE_INCOME | CASH_MOVES and transaction.amount is None:
         # A RAW file has no amount column: name the blank cell it comes from.
         if not isinstance(transaction, RawTransaction):
             return "amount"

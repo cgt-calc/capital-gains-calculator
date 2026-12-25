@@ -7,6 +7,7 @@ here a refusal has to reach the right file's answer, unchanged.
 
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import json
 import os
@@ -410,10 +411,10 @@ def test_a_renamed_report_is_described_as_under_its_own_name(
     assert copy.transactions == original.transactions
 
 
-# What each action needs besides its symbol, as the first pass refuses it. The
-# price of a vest, a spin-off and a transfer to a spouse comes from elsewhere or
-# is not used. A RAW row's amount is its quantity times its price, so a row that
-# needs an amount needs both.
+# What each action needs, as the first pass refuses it. The price of a vest, a
+# spin-off and a transfer to a spouse comes from elsewhere or is not used. A RAW
+# row's amount is its quantity times its price, so a row that needs an amount
+# needs both. A split states only how many shares it added or took away.
 NEEDS = {
     "BUY": {"symbol", "quantity above 0", "price"},
     "SELL": {"symbol", "quantity above 0", "price"},
@@ -430,9 +431,13 @@ NEEDS = {
     "DIVIDEND": {"symbol", "quantity", "price"},
     "DIVIDEND_TAX": {"symbol", "quantity", "price"},
     "CAPITAL_GAIN": {"symbol", "quantity", "price"},
-    "TRANSFER": set(),
-    "INTEREST": set(),
-    "FEE": set(),
+    "STOCK_SPLIT": {"symbol", "quantity"},
+    "INTEREST": {"quantity", "price"},
+    "INTEREST_TAX": {"quantity", "price"},
+    "TRANSFER": {"quantity", "price"},
+    "ADJUSTMENT": {"quantity", "price"},
+    "WIRE_FUNDS_RECEIVED": {"quantity", "price"},
+    "FEE": {"symbol", "quantity", "price"},
 }
 
 
@@ -443,8 +448,8 @@ def test_a_row_without_a_value_it_needs_is_refused(tmp_path: Path, action: str) 
     A calculation refuses the same rows, but only once every file is loaded.
     The second row is the broken one, so the row number has to be its own.
     """
-    # RAW takes the tax withheld as a negative price.
-    price = "-2" if action == "DIVIDEND_TAX" else "2"
+    # RAW takes a fee or the tax withheld as a negative price.
+    price = "-2" if action in {"DIVIDEND_TAX", "INTEREST_TAX", "FEE"} else "2"
     reasons = {}
     for blank, cells in {
         "none": f"FOO,3,{price}",
@@ -568,13 +573,45 @@ def test_a_reader_s_own_refusal_is_given_as_it_is(
     )
 
 
-def _null_details(folder: Path) -> Path:
-    """Write an award JSON whose deposit has null where its lots should be."""
+def test_a_consolidation_states_the_shares_lost(tmp_path: Path) -> None:
+    """The guide gives a negative quantity for one, so it is not a missing value."""
+    split = "2023-05-03,STOCK_SPLIT,FOO,-2,0,0,USD\n"
+    file = _write(tmp_path / "raw.csv", RAW_HEADER + RAW_BUY + split)
+
+    assert _describe(file).transactions == 2
+
+
+def _changed_award(folder: Path, change: Callable[[dict[str, object]], object]) -> Path:
+    """Write the award JSON with something else in place of its deposit."""
     export = json.loads(
         (AWARDS / "schwab_equity_award_v2.json").read_text(encoding="utf-8")
     )
-    export["Transactions"][3]["TransactionDetails"] = None
+    export["Transactions"][3] = change(export["Transactions"][3])
     return _write(folder / "awards.json", json.dumps(export))
+
+
+def _null_details(folder: Path) -> Path:
+    """Write an award JSON whose deposit has null where its lots should be."""
+    return _changed_award(folder, lambda row: row | {"TransactionDetails": None})
+
+
+def _no_action(folder: Path) -> Path:
+    """Write an award JSON with a transaction that does not say what it is."""
+    return _changed_award(
+        folder, lambda row: {name: row[name] for name in row if name != "Action"}
+    )
+
+
+def _text_for_a_transaction(folder: Path) -> Path:
+    """Write an award JSON with a word where a transaction should be."""
+    return _changed_award(folder, lambda _: "Deposit")
+
+
+def _oversized_cell(folder: Path) -> Path:
+    """Write award prices with a cell longer than Python's CSV reader takes."""
+    cell = "x" * (csv.field_size_limit() + 1)
+    rows = f"08/15/2023,Lapse,{cell},4,,\n,,,,1,$5\n"
+    return _write(folder / "awards.csv", PRICES_HEADER + rows)
 
 
 def _zero_currency_trade(folder: Path) -> Path:
@@ -609,11 +646,22 @@ def _note_that_is_a_folder(folder: Path) -> Path:
     ("make", "broker", "kind"),
     [
         (_null_details, "Charles Schwab", AWARD_EXPORT),
+        (_no_action, "Charles Schwab", AWARD_EXPORT),
+        (_text_for_a_transaction, "Charles Schwab", AWARD_EXPORT),
+        (_oversized_cell, "Charles Schwab", AWARD_EXPORT),
         (_zero_currency_trade, "Sharesight", "a Sharesight All Trades Report"),
         (_malformed_note, "Hargreaves Lansdown", SUMMARY_KIND),
         (_note_that_is_a_folder, "Hargreaves Lansdown", SUMMARY_KIND),
     ],
-    ids=["TypeError", "DivisionByZero", "MalformedPDFException", "OSError"],
+    ids=[
+        "TypeError",
+        "KeyError",
+        "AttributeError",
+        "csv.Error",
+        "DivisionByZero",
+        "MalformedPDFException",
+        "OSError",
+    ],
 )
 def test_a_python_error_from_a_reader_becomes_a_plain_reason(
     tmp_path: Path,

@@ -1171,7 +1171,7 @@ def test_two_exports_of_a_kind_read_once_are_refused(
     assert (
         f"  tests/{export} and {copy.as_posix()} are each {kind}, and cgt-calc "
         "reads one per run."
-    ) in err.replace(f"{TESTS.parent.as_posix()}/", "")
+    ) in err
 
 
 def test_a_morgan_stanley_report_beside_its_folder_option_is_refused(

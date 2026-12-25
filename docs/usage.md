@@ -45,8 +45,9 @@ Depending on your investments, you may also need:
 Put every row you record by hand in one RAW file: cgt-calc reads only one, and a second RAW file
 stops the run.
 
-Do not include the same transaction in more than one export. cgt-calc can validate the transactions
-it receives, but it cannot detect every missing or duplicated export.
+Do not include the same transaction in more than one export. Trading 212 exports are the exception,
+because matching copies are counted once: see [Files that overlap](#files-that-overlap). cgt-calc
+can validate the transactions it receives, but it cannot detect every missing or duplicated export.
 
 ## Choose the tax year
 
@@ -95,7 +96,8 @@ your broker is not listed, you can convert its transactions to the generic
 ### Files that overlap
 
 Two exports from one broker can hold the same transaction, for example because their dates overlap.
-What cgt-calc does then depends on the broker:
+When you pass the files or their folder without a broker's option, what cgt-calc does then depends
+on the broker:
 
 - **Trading 212:** you can keep overlapping exports, because matching copies of a transaction are
     counted once. Copies that do not match, such as one given a different ID by each export, can be
@@ -115,6 +117,14 @@ What cgt-calc does then depends on the broker:
 - **Morgan Stanley:** cgt-calc reads one report of each kind and stops if you pass a second.
 - **Freetrade, Interactive Brokers, Revolut, Vanguard and RAW:** cgt-calc reads one file and stops
     if you pass a second. Pass the one that covers your whole history.
+
+For every broker, cgt-calc also stops if you pass one file twice, or a file and a link to it.
+
+Options that take a folder, such as `--trading212-dir`, follow the same rules for each broker, with
+two differences. They treat a link as another file. `--mssb-dir` and `--sharesight-dir` also choose
+the reports by name. `--sharesight-dir` ignores a report under a name it does not expect.
+`--mssb-dir` stops at one, but where `Releases Report.csv` and `releases report.csv` can be two
+files, as on most Linux systems, it reads both, and a transaction recorded in both is counted twice.
 
 cgt-calc does not look for copies within one file, because two identical purchases on one day can
 both be real.
