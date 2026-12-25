@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
 from decimal import Decimal
 import sys
 from typing import TYPE_CHECKING, Final
@@ -20,15 +19,16 @@ from cgt_calc.core.exceptions import RAW_HEADER_LINE
 from cgt_calc.core.logging import bullet, style_text
 from cgt_calc.core.model import RuleType
 from cgt_calc.core.report_view import EventKind, Outcome, build_report_view
+from cgt_calc.core.tax_estimate import TaxRange, rates_on, tax_working
 from cgt_calc.core.util import exact_str, round_decimal, strip_zeros
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    import datetime as dt
 
     from cgt_calc.core.ingestion import FirstPassTotals
     from cgt_calc.core.model import CapitalGainsReport, Position
     from cgt_calc.core.report_view import LineView
+    from cgt_calc.core.tax_estimate import IncomeWorking
 
 # How the list of disposals words each kind.
 _DISPOSAL_VERBS: Final = {
@@ -132,10 +132,10 @@ def _render_portfolio(report: CapitalGainsReport) -> str:
         )
         + "\n"
     )
-    held = [entry for entry in report.portfolio if entry.quantity > 0]
-    if not held:
+    holdings = report.holdings()
+    if not holdings:
         out += f"{bul}(none)\n"
-    for entry in sorted(held, key=lambda entry: entry.symbol):
+    for entry in holdings:
         unrealized_gains_str = (
             entry.unrealized_gains_str() if report.show_unrealized_gains else ""
         )
@@ -278,9 +278,7 @@ def _summary_rows(
     capital_notes: list[str] = []
     if report.capital_gain_allowance is not None:
         capital.append(("Taxable gain", _pounds(report.taxable_gain())))
-        tax_rows, tax_notes = _capital_gains_tax(
-            report, report.capital_gain_allowance, income
-        )
+        tax_rows, tax_notes = _capital_gains_tax(report, income)
         capital += tax_rows
         capital_notes += tax_notes
     else:
@@ -365,15 +363,6 @@ _ESTIMATED_ERI_INCOME = (
 )
 
 
-def _rates_on(date: dt.date) -> tuple[int, int]:
-    """Return the basic and higher Capital Gains Tax rates on a day's disposals."""
-    return next(
-        (basic, higher)
-        for start, basic, higher in reversed(CAPITAL_GAINS_TAX_RATES)
-        if start <= date
-    )
-
-
 _HIGHEST_RATE_FIRST = (
     "Losses and the annual exempt amount are deducted from the gains taxed at the "
     "highest rate first."
@@ -385,92 +374,22 @@ def _pounds(amount: Decimal) -> str:
     return f"£{round_decimal(amount, 2):,}"
 
 
-def _charged_by_rate(
-    taxable: dict[tuple[int, int], Decimal], band: Decimal
-) -> dict[int, Decimal]:
-    """Return how much of what is left to tax is charged at each rate.
-
-    `band` is the unused part of the basic rate band. The individual chooses
-    which gains it goes to (TCGA 1992 s1I(7)), so it goes where the two rates
-    are furthest apart. Gains taxed at one rate whatever the income come last
-    and so leave it to the others (F(No. 2)A 2010 Sch 1 para 18).
-    """
-    charged: dict[int, Decimal] = defaultdict(Decimal)
-    for (basic, higher), amount in sorted(
-        taxable.items(), key=lambda item: item[0][1] - item[0][0], reverse=True
-    ):
-        in_band = min(amount, band)
-        band -= in_band
-        charged[basic] += in_band
-        charged[higher] += amount - in_band
-    return {rate: amount for rate, amount in charged.items() if amount}
-
-
-def _tax(charged: dict[int, Decimal]) -> Decimal:
-    """Return the tax on amounts charged at each rate."""
-    return sum((amount * rate for rate, amount in charged.items()), Decimal(0)) / 100
-
-
-def _taxable_by_rates(
-    gains: dict[tuple[int, int], Decimal], deductions: Decimal
-) -> dict[tuple[int, int], Decimal]:
-    """Return what is left to tax of the gains under each pair of rates.
-
-    Losses and the annual exempt amount may be deducted in whichever way is
-    most beneficial (TCGA 1992 s1F and s1K(5), s4B before 2019/20). While one
-    pair of rates is at least the other in both rates, which a test holds the
-    rate table to, that is from the gains with the highest higher rate, then
-    the highest basic rate, first, whatever the unused basic rate band.
-    """
-    taxable = {}
-    for rates, gain in sorted(
-        gains.items(), key=lambda item: (item[0][1], item[0][0]), reverse=True
-    ):
-        deducted = min(gain, deductions)
-        deductions -= deducted
-        taxable[rates] = gain - deducted
-    return taxable
-
-
-def _estimated_tax(
+def _income_notes(
     report: CapitalGainsReport,
-    taxable: dict[tuple[int, int], Decimal],
     income: Decimal,
+    working: IncomeWorking,
     *,
     rates_changed: bool,
-) -> tuple[str, list[str]]:
-    """Return the tax for the user's income, and the notes on how it was reached."""
+) -> list[str]:
+    """Return the notes on how the tax for the user's income was reached."""
     allowance = PERSONAL_ALLOWANCES[report.tax_year]
     limit = BASIC_RATE_LIMITS[report.tax_year]
-    # Dividends that carried a tax credit are not taxed as the amount received.
-    # A total below zero is a reversal of an earlier year's payment.
-    dividends = (
-        Decimal(0)
-        if report.dividends_carry_tax_credit
-        else max(Decimal(0), round_decimal(report.total_dividends_amount(), 2))
-    )
-    interest = max(Decimal(0), report.total_uk_interest + report.total_foreign_interest)
-    # The trading allowance is taken against miscellaneous income first, as
-    # it comes off that income before the Personal Allowance does.
-    misc_income = max(Decimal(0), report.total_misc_income)
-    trading_allowance = (
-        min(misc_income, Decimal(TRADING_ALLOWANCE))
-        if report.has_trading_allowance
-        else Decimal(0)
-    )
-    misc_income -= trading_allowance
-    taxable_income = max(
-        Decimal(0), income + dividends + interest + misc_income - allowance
-    )
-    band = max(Decimal(0), limit - taxable_income)
-    charged = _charged_by_rate(taxable, band)
-
     added = [
         f"{_pounds(amount)} {name}"
         for name, amount in (
-            ("dividends", dividends),
-            ("interest", interest),
-            ("miscellaneous income", misc_income),
+            ("dividends", working.dividends),
+            ("interest", working.interest),
+            ("miscellaneous income", working.misc_income),
         )
         if amount
     ]
@@ -480,12 +399,13 @@ def _estimated_tax(
             f"{', '.join(added[:-1])} and {added[-1]}" if len(added) > 1 else added[0]
         )
         source += f", plus {listed} from these files,"
-    if band:
+    if working.taxable_income is not None:
         notes = [
             (
                 f"{source.removesuffix(',')}, less the £{allowance:,} Personal "
-                f"Allowance: taxable income {_pounds(taxable_income)}, which leaves "
-                f"{_pounds(band)} of the £{limit:,} basic rate limit unused."
+                f"Allowance: taxable income {_pounds(working.taxable_income)}, which "
+                f"leaves {_pounds(working.unused_limit)} of the £{limit:,} basic rate "
+                "limit unused."
             )
         ]
     else:
@@ -496,9 +416,9 @@ def _estimated_tax(
                 f"£{limit:,} or more, so none of the basic rate limit is unused."
             )
         ]
-    if trading_allowance:
+    if working.trading_allowance:
         notes.append(
-            f"{_pounds(trading_allowance)} of miscellaneous income is not added, "
+            f"{_pounds(working.trading_allowance)} of miscellaneous income is not added, "
             f"as the £{TRADING_ALLOWANCE:,} trading allowance covers it. If you use "
             "the allowance on other income, or deduct expenses instead, add it to "
             "--income."
@@ -508,7 +428,7 @@ def _estimated_tax(
             "Dividends before 6 April 2016 are not added: include their taxable "
             "amount in --income."
         )
-    (rate, amount), *rest = sorted(charged.items())
+    (rate, amount), *rest = working.charged
     parts = [
         f"{_pounds(amount)} is taxed at {rate}%",
         *(f"{_pounds(amount)} at {rate}%" for rate, amount in rest),
@@ -519,29 +439,23 @@ def _estimated_tax(
         notes.append(
             "Losses, the annual exempt amount and the unused part of the limit are "
             "set against the gains where they save the most tax."
-            if band
+            if working.unused_limit
             else _HIGHEST_RATE_FIRST
         )
-    return _pounds(_tax(charged)), notes
+    return notes
 
 
 def _capital_gains_tax(
-    report: CapitalGainsReport, allowance: Decimal, income: Decimal | None
+    report: CapitalGainsReport, income: Decimal | None
 ) -> tuple[list[tuple[str, str]], list[str]]:
     """Return the rows and notes for the tax on a full year's taxable gain.
 
-    The rate depends on taxable income. Without the user's income the tax is
-    given at the basic and at the higher rate, with who pays each; the tax due
-    lies between the two. With it, one figure is given.
+    Without the user's income the notes say who pays at each rate. With it,
+    they say how the one figure was reached.
     """
-    if report.period_start is not None or report.taxable_gain() == 0:
+    working = tax_working(report, income)
+    if working is None:
         return [], []
-    gains: dict[tuple[int, int], Decimal] = defaultdict(Decimal)
-    for date, gain in report.gains_by_date.items():
-        gains[_rates_on(date)] += gain
-    taxable = _taxable_by_rates(gains, allowance - report.capital_loss)
-    # At the higher rates none of the basic rate band is unused.
-    higher_tax = _pounds(_tax(_charged_by_rate(taxable, Decimal(0))))
     left_out = (
         "gains that are not in the files you supplied, losses brought forward and "
         "reliefs. See "
@@ -550,19 +464,21 @@ def _capital_gains_tax(
         f"The tax is an estimate: it leaves out {left_out}"
         "https://cgt-calc.uk/tax-estimates/#what-the-estimates-leave-out"
     )
-    # The part of the taxable gain whose rate depends on income.
-    banded = sum(
-        (left for (basic, higher), left in taxable.items() if basic != higher),
-        Decimal(0),
-    )
-    if not banded:
+    tax = working.tax
+    if isinstance(tax, TaxRange):
+        rows = [
+            ("Tax at basic rate", _pounds(tax.at_basic_rate)),
+            ("Tax at higher rate", _pounds(tax.at_higher_rate)),
+        ]
+    elif working.income is None:
         # All of it is taxed at one rate whatever the income.
-        rate = next(basic for (basic, _), left in taxable.items() if left)
-        return [(f"Tax at {rate}%", higher_tax)], [estimate]
+        return [(f"Tax at {working.fixed_rate}%", _pounds(tax))], [estimate]
+    else:
+        rows = [("Estimated tax", _pounds(tax))]
 
     year_end = get_tax_year_end(report.tax_year)
-    opening = _rates_on(get_tax_year_start(report.tax_year))
-    closing = _rates_on(year_end)
+    opening = rates_on(get_tax_year_start(report.tax_year))
+    closing = rates_on(year_end)
     change = next(
         f"{start.day} {start:%B %Y}"
         for start, _, _ in reversed(CAPITAL_GAINS_TAX_RATES)
@@ -571,16 +487,14 @@ def _capital_gains_tax(
     limit = f"£{BASIC_RATE_LIMITS[report.tax_year]:,}"
     # Gains taxed at one rate whatever the income do not use the limit
     # (F(No. 2)A 2010 Sch 1 para 18), so only the rest is set against it.
-    single_rate = any(
-        left for (basic, higher), left in taxable.items() if basic == higher
-    )
+    single_rate = working.fixed_rate is not None
     before_change = (
         f"Gains before {change} are taxed at {opening[0]}% whatever your income "
         f"and do not count towards the {limit}."
     )
-    if income is not None:
-        tax, notes = _estimated_tax(
-            report, taxable, income, rates_changed=opening != closing
+    if income is not None and working.income is not None:
+        notes = _income_notes(
+            report, income, working.income, rates_changed=opening != closing
         )
         if single_rate:
             notes.append(before_change)
@@ -588,10 +502,8 @@ def _capital_gains_tax(
             f"The tax leaves out {left_out}"
             "https://cgt-calc.uk/tax-estimates/#estimate-the-tax-from-your-income"
         )
-        return [("Estimated tax", tax)], notes
+        return rows, notes
 
-    # At the basic rates all of the taxable gain fits within the band.
-    basic_tax = _pounds(_tax(_charged_by_rate(taxable, report.taxable_gain())))
     basic, higher = (
         f"{before}%" if before == after else f"{before}%, or {after}% from {change}"
         for before, after in zip(opening, closing, strict=True)
@@ -599,8 +511,10 @@ def _capital_gains_tax(
     tax_year = f"{report.tax_year}/{report.tax_year + 1}"
     counted = that = "the taxable gain"
     if single_rate:
-        that = f"that {_pounds(banded)}"
-        counted = f"the {_pounds(banded)} of taxable gain made from {change}"
+        that = f"that {_pounds(working.banded_gain)}"
+        counted = (
+            f"the {_pounds(working.banded_gain)} of taxable gain made from {change}"
+        )
     notes = [
         (
             f"Basic rate ({basic}): your taxable income for {tax_year} plus {counted} "
@@ -634,7 +548,7 @@ def _capital_gains_tax(
         ),
         estimate,
     ]
-    return [("Tax at basic rate", basic_tax), ("Tax at higher rate", higher_tax)], notes
+    return rows, notes
 
 
 def _render_excess_reported_income(report: CapitalGainsReport) -> str:

@@ -397,7 +397,8 @@ def _with_disposal(
     )
     if event.is_disposal:
         totals.disposals += 1
-        event = replace(event, number=totals.disposals)
+        # The rounded figures shown beside it, so the three always agree.
+        event = replace(event, number=totals.disposals, cost=proceeds - gain)
     if gain > 0:
         if not event.is_disposal:
             return replace(event, outcome=Outcome.GAIN)

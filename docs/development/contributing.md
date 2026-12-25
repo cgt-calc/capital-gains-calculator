@@ -118,6 +118,7 @@ The calculation has two passes:
     matching rules.
 - `model.py` defines shared values and the report model. `render_pdf.py` formats that report without
     calculating it.
+- `tax_estimate.py` estimates the tax on the report's taxable gain.
 - `calculator.py` connects the stages behind `CapitalGainsCalculator`, whose `calculate()` runs the
     two passes in order.
 - `request.py` defines `CalculationRequest`: the files, tax year and choices of one calculation,
@@ -130,7 +131,7 @@ The calculation has two passes:
 - `__init__.py` handles command-line input and output, and is where `main`, `init` and
     `calculate_cgt` are imported from. It turns the parsed arguments into a `CalculationRequest`.
 - `args_parser.py` and `args_validators.py` define the options and check their values.
-- `render_text.py` formats the report for the terminal and calculates the tax estimates shown there.
+- `render_text.py` formats the report for the terminal and explains the tax estimate in words.
 - `__main__.py`, and `main.py` one folder up, only start it: `python -m cgt_calc.cli` and
     `python -m cgt_calc.main`.
 
