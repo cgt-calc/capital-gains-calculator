@@ -1,0 +1,7 @@
+{
+    "name": "cgt-calc-testbuild-control",
+    "version": "0.0.1",
+    "private": true,
+    "description": "The test build with planted faults, for tests/record.py. Never shipped.",
+    "main": "main.js"
+}

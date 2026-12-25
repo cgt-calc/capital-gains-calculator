@@ -1,0 +1,91 @@
+{
+    "name": "cgt-calc-testbuild",
+    "productName": "cgt-calc test build",
+    "version": "0.0.1",
+    "private": true,
+    "description": "Test build of a cgt-calc desktop app. Not for users.",
+    "author": "cgt-calc",
+    "license": "MIT",
+    "main": "dist/shell/main.js",
+    "scripts": {
+        "check": "svelte-check --fail-on-warnings",
+        "freeze": "uv run --no-sync pyinstaller --noconfirm --log-level WARN --onedir --name core --collect-data cgt_calc --copy-metadata cgt-calc --distpath dist --workpath build --specpath build core/service.py",
+        "build": "vite build --mode shell && vite build",
+        "package": "electron-builder --publish never",
+        "test": "playwright test"
+    },
+    "devDependencies": {
+        "@fontsource-variable/source-sans-3": "5.3.2",
+        "@fontsource-variable/source-serif-4": "5.3.2",
+        "@playwright/test": "1.66.1",
+        "@sveltejs/ts-content-mapper": "0.2.2",
+        "@sveltejs/vite-plugin-svelte": "7.4.0",
+        "@types/node": "26.6.12",
+        "electron": "45.8.2",
+        "electron-builder": "26.18.0",
+        "svelte": "5.63.0",
+        "svelte-check": "4.8.2",
+        "typescript": "7.1.2",
+        "vite": "8.4.5"
+    },
+    "build": {
+        "appId": "uk.cgt-calc.testbuild",
+        "artifactName": "cgt-calc-test-build-not-for-users-${version}-${os}-${arch}.${ext}",
+        "directories": {
+            "output": "out"
+        },
+        "files": [
+            "dist/shell",
+            "dist/screens"
+        ],
+        "extraResources": [
+            {
+                "from": "dist/core",
+                "to": "core"
+            },
+            {
+                "from": "../tests/schwab/data/schwab_transactions.csv",
+                "to": "example/schwab_transactions.csv"
+            },
+            {
+                "from": "../tests/morgan_stanley/data",
+                "to": "example/morgan_stanley"
+            },
+            {
+                "from": "../tests/trading212/data/2020",
+                "to": "example/trading212"
+            },
+            {
+                "from": "../tests/general/data/example_isin_translation.csv",
+                "to": "example/isins.csv"
+            },
+            {
+                "from": "../tests/exchange_rates_data.csv",
+                "to": "example/rates.csv"
+            }
+        ],
+        "mac": {
+            "target": "dmg",
+            "identity": "-",
+            "hardenedRuntime": false
+        },
+        "win": {
+            "target": "nsis"
+        },
+        "nsis": {
+            "oneClick": true,
+            "perMachine": false,
+            "runAfterFinish": false
+        },
+        "linux": {
+            "target": "tar.gz",
+            "compression": "store",
+            "extraFiles": [
+                {
+                    "from": "src/shell/linux-start.sh",
+                    "to": "start.sh"
+                }
+            ]
+        }
+    }
+}

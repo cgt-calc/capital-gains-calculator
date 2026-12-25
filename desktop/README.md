@@ -1,0 +1,84 @@
+# Desktop test build
+
+An unsigned test build of a cgt-calc app with a window, for macOS, Windows and Linux. **It is not
+for users.** It calculates one made-up example and nothing else, so never add your own exports to
+it. It exists to find out whether an app made this way starts quickly, keeps its files in one place
+and sends nothing, before any real screens are written.
+
+To calculate your own tax, use the [command line](https://cgt-calc.uk).
+
+## How it fits together
+
+- `src/shell/` is the Electron program: the window, the menus, the save windows and the check
+    results.
+- `src/screens/` is what the window shows, written in Svelte. It can ask the shell only for the
+    fixed list in `src/shell/preload.ts`.
+- `core/service.py` is the calculation. `pyinstaller` packs it together with Python and `cgt_calc`,
+    and the shell starts it as a separate process. They exchange one JSON message a line over the
+    process's input and output.
+- `tests/` drives the installed app and records what it does.
+
+## Build it
+
+You need [uv](https://docs.astral.sh/uv/) and Node 26. Run these commands in this folder:
+
+```shell
+npm ci
+uv sync --frozen --no-dev --no-editable
+uv pip install --require-hashes -r core/requirements.txt
+npm run freeze
+npm run build
+npm run package
+```
+
+The package appears in `out/`. You can only build for the system you are on. Before you run the
+repository's hooks, run `uv sync` to get its development tools back, and move `build/`, `dist/` and
+`out/` out of this folder: the spelling hook would otherwise correct words inside the built files.
+
+On Linux, unpack the archive and start `start.sh`. If Chromium reports that its sandbox helper is
+not configured, give the helper the rights it names, in the unpacked folder:
+
+```shell
+sudo chown root:root chrome-sandbox
+sudo chmod 4755 chrome-sandbox
+```
+
+Do not switch the sandbox off instead.
+
+## Test it
+
+Set `APP` to the installed app: the unpacked folder on Linux, the `.app` on macOS, or the
+installation folder on Windows.
+
+```shell
+npm run check
+APP=/path/to/the/app npm test
+```
+
+The tests use the app's real folders. On Linux and Windows they also put a made-up file named
+`cgt-calc-private-name.csv` in your Downloads folder, and on Windows in Documents too. A test that
+passes removes it again.
+
+`tests/record.py` checks that the app writes only to its own two folders and contacts nothing. The
+operating system records the app's first start, with every process it creates. The same recording
+must also catch a stray file and requests planted in a copy of the app, or the result does not
+count. It needs administrator rights and a machine where the app has never been started, so it is
+meant for the GitHub workflow in `.github/workflows/desktop.yml`:
+
+```shell
+python tests/record.py /path/to/the/app
+```
+
+It ends with `PASSED`, or lists each reason under `FAILED` or `INCOMPLETE`. Incomplete means that
+the recording does not prove anything either way.
+
+## What it keeps
+
+|         | Kept data                                           | What it can make again                 |
+| ------- | --------------------------------------------------- | -------------------------------------- |
+| macOS   | `~/Library/Application Support/cgt-calc test build` | `~/Library/Caches/cgt-calc test build` |
+| Windows | `%LOCALAPPDATA%\cgt-calc test build`                | `Cache` inside that folder             |
+| Linux   | `~/.local/share/cgt-calc test build`                | `~/.cache/cgt-calc test build`         |
+
+Delete both folders to remove everything it kept. A PDF or a results file is written only where you
+choose to save it.
