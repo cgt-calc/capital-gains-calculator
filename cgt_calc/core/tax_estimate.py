@@ -95,10 +95,16 @@ def estimate_tax(
     a whole tax year, for a taxable gain of zero, or for a year whose annual
     exempt amount is not known.
 
-    `income` is in whole pounds, before the Personal Allowance and without the
-    income in the report, which is added to it here. The exception is dividends
-    before 6 April 2016, which are not added: include their taxable amount in
-    `income`.
+    `income` is in whole pounds and before the Personal Allowance. Leave out the
+    dividends, interest and miscellaneous income in the report, which are added
+    to it here. Two parts of them are not added, so include in `income`:
+
+    - the taxable amount of dividends before 6 April 2016
+    - from 2017/18, the miscellaneous income that the trading allowance covers,
+      up to 1,000 pounds, if the allowance is used on other income or expenses
+      are deducted instead
+
+    docs/tax-estimates.md lists what else to allow for in `income`.
     """
     working = tax_working(report, income)
     return None if working is None else working.tax
