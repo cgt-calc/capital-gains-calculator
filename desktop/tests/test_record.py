@@ -364,7 +364,7 @@ class RecordTest(unittest.TestCase):
             cache=home / "cache",
             shared=[home / "shared"],
             left=(home / "shared" / "cgt-calc settings",),
-            own=((str(home / "shared" / "cgt-calc compiled"), CORE_NAME),),
+            own=((re.escape(str(home / "shared" / "cgt-calc compiled")), CORE_NAME),),
         )
         (home / "raw").mkdir()
         (home / "shared").mkdir()
