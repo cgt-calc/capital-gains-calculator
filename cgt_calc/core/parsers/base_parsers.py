@@ -4,12 +4,13 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping, Sequence
 import csv
 import dataclasses
+import datetime as dt
 import io
 import itertools
 import logging
 from pathlib import Path
 import sys
-from typing import TYPE_CHECKING, ClassVar, TextIO, override
+from typing import ClassVar, TextIO, override
 
 from cgt_calc.core.const import STDIN_PATH
 from cgt_calc.core.exceptions import (
@@ -22,9 +23,6 @@ from cgt_calc.core.logging import parsing_msg
 from cgt_calc.core.model import BrokerTransaction, TransactionSource
 from cgt_calc.core.ticker_renames import ambiguity, rename_read_row
 from cgt_calc.core.util import is_blank_row
-
-if TYPE_CHECKING:
-    import datetime as dt
 
 LOGGER = logging.getLogger(__name__)
 
@@ -172,6 +170,18 @@ class PlainInput:
 
 
 @dataclasses.dataclass(frozen=True)
+class FileContents:
+    """What one file holds, before anything that needs another file."""
+
+    # The kind recognition named, or a narrower one that reading it showed.
+    kind: str
+    # The date of each transaction counted, as the file states it.
+    dates: list[dt.date]
+    # The transactions as they are checked, where paired rows are one.
+    transactions: Sequence[BrokerTransaction]
+
+
+@dataclasses.dataclass(frozen=True)
 class InputOption:
     """An option that gives a broker's file or folder."""
 
@@ -208,6 +218,11 @@ class BaseParser(ABC):
         cls, input_files: Mapping[str, Path], plain_inputs: Sequence[PlainInput]
     ) -> list[BrokerTransaction]:
         """Load the files given by option, then the plain INPUTs of this broker."""
+
+    @classmethod
+    @abstractmethod
+    def read_alone(cls, file_path: Path, kind: str) -> FileContents:
+        """Read one recognised file to describe it, not to calculate from it."""
 
     @classmethod
     def recognise(cls, text: str, file_path: Path) -> list[str]:  # noqa: ARG003
@@ -300,6 +315,16 @@ class BaseSingleFileParser[T: BrokerTransaction](BaseParser):
         if plain.text is None:
             return cls.load_from_file(plain.path)
         return cls.load_from_stream(io.StringIO(plain.text), plain.path)
+
+    @classmethod
+    @override
+    def read_alone(cls, file_path: Path, kind: str) -> FileContents:
+        """Read one recognised file to describe it, not to calculate from it."""
+        # Given an account, the reader leaves out what needs the whole account.
+        transactions = cls.load_from_file(
+            file_path, warn_on_empty=False, show_parsing_msg=False, account=""
+        )
+        return FileContents(kind, [row.date for row in transactions], transactions)
 
     @classmethod
     def encoding_of(cls, file_path: Path) -> str:  # noqa: ARG003
@@ -646,6 +671,16 @@ class BaseDirParser[T: BrokerTransaction](BaseSingleFileParser[T]):
     def takes_several(cls, kind: str) -> bool:
         """Read several files together, as the directory option does."""
         return True
+
+    @classmethod
+    @override
+    def read_alone(cls, file_path: Path, kind: str) -> FileContents:
+        """Read one recognised file, whatever its name, to describe it."""
+        cls.recognised_kinds = {file_path: kind}
+        try:
+            return super().read_alone(file_path, kind)
+        finally:
+            cls.recognised_kinds = {}
 
     @classmethod
     def load_from_dir(cls, dir_path: Path) -> list[T]:

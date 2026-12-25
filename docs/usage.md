@@ -77,9 +77,8 @@ You can combine exports from different brokers in one calculation:
 cgt-calc --year 2024 schwab_transactions.csv trading212/ morgan_stanley/
 ```
 
-If you pass both a Charles Schwab transaction history and a complete Equity Awards export, a
-transaction recorded in both is counted twice. See
-[Combining a main history with a complete export](brokers/schwab.md#combining-a-main-history-with-a-complete-export).
+Before you pass two files from the same broker, check what happens if they
+[hold the same transactions](#files-that-overlap).
 
 A folder stands for the `.csv` and `.json` files directly inside it, not those in folders below it.
 Hargreaves Lansdown contract notes in the folder are still read with the Transaction Summary. If
@@ -92,6 +91,33 @@ repeat one, cgt-calc stops rather than leave the first value unread.
 See the [broker instructions](brokers/index.md) for the export format and option for each source. If
 your broker is not listed, you can convert its transactions to the generic
 [RAW format](brokers/raw.md).
+
+### Files that overlap
+
+Two exports from one broker can hold the same transaction, for example because their dates overlap.
+What cgt-calc does then depends on the broker:
+
+- **Trading 212:** you can keep overlapping exports, because matching copies of a transaction are
+    counted once. Copies that do not match, such as one given a different ID by each export, can be
+    counted twice or stop the run. See
+    [Prepare the directory](brokers/trading212.md#prepare-the-directory) and
+    [A transaction is described differently by two exports](brokers/trading212.md#a-transaction-is-described-differently-by-two-exports).
+- **Charles Schwab transaction histories:** cgt-calc stops if the dates of two files overlap, even
+    by one day. See
+    [An export overlaps another one](brokers/schwab.md#an-export-overlaps-another-one).
+- **A Charles Schwab transaction history with a complete Equity Awards export:** cgt-calc reads both
+    and prints a warning, but does not compare them. A transaction recorded in both is counted
+    twice. See
+    [Combining a main history with a complete export](brokers/schwab.md#combining-a-main-history-with-a-complete-export).
+- **Two Charles Schwab Equity Awards exports:** cgt-calc reads one and stops if you pass a second.
+- **Hargreaves Lansdown and Sharesight:** cgt-calc stops if two files hold a transaction that reads
+    the same in both. It does not notice one that the files state differently, and counts it twice.
+- **Morgan Stanley:** cgt-calc reads one report of each kind and stops if you pass a second.
+- **Freetrade, Interactive Brokers, Revolut, Vanguard and RAW:** cgt-calc reads one file and stops
+    if you pass a second. Pass the one that covers your whole history.
+
+cgt-calc does not look for copies within one file, because two identical purchases on one day can
+both be real.
 
 ## Find the results
 

@@ -1138,21 +1138,40 @@ def test_an_award_input_goes_with_the_main_history_option(
     ]
 
 
-def test_two_morgan_stanley_reports_of_one_kind_are_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("export", "kind"),
+    [
+        ("freetrade/data/transactions.csv", "a Freetrade export"),
+        (
+            "interactive_brokers/data/test_basic.csv",
+            "an Interactive Brokers Transaction History",
+        ),
+        (
+            "morgan_stanley/data/Releases Report.csv",
+            "a Morgan Stanley Releases Report",
+        ),
+        ("revolut/data/transactions.csv", "a Revolut account statement"),
+        ("vanguard/data/cash_investment_report.csv", "a Vanguard report"),
+    ],
+)
+def test_two_exports_of_a_kind_read_once_are_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    export: str,
+    kind: str,
 ) -> None:
-    """The two reports never hold one transaction, so nothing checks a repeat."""
-    copy = tmp_path / "Releases Report (1).csv"
-    shutil.copy(MSSB / "Releases Report.csv", copy)
+    """Nothing checks one against the other, so a repeat would count twice."""
+    copy = tmp_path / "export (1).csv"
+    shutil.copy(TESTS / export, copy)
 
-    status, err = _cli(monkeypatch, capsys, MSSB / "Releases Report.csv", copy)
+    status, err = _cli(monkeypatch, capsys, TESTS / export, copy)
 
     assert status == 1
     assert (
-        f"  tests/morgan_stanley/data/Releases Report.csv and {copy.as_posix()} are "
-        "each a "
-        "Morgan Stanley Releases Report, and cgt-calc reads one per run."
-    ) in err
+        f"  tests/{export} and {copy.as_posix()} are each {kind}, and cgt-calc "
+        "reads one per run."
+    ) in err.replace(f"{TESTS.parent.as_posix()}/", "")
 
 
 def test_a_morgan_stanley_report_beside_its_folder_option_is_refused(
@@ -1299,14 +1318,30 @@ def test_lapse_only_award_json_alone_is_refused(
 
 
 def test_complete_award_export_beside_a_main_history_is_flagged(
+    tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Nothing reconciles the two, as with the options; the warning says how it came."""
+    """Nothing reconciles the two, as with the options; the warning says how it came.
+
+    The history also states the award export's sale of 2023-08-31: 14.40 GOOG
+    at $137.90 less $0.02 is $1985.74. It is loaded once from each file.
+    """
     award = SCHWAB / "equity_award/schwab_equity_award_v2.json"
+    history = tmp_path / "history.csv"
+    _write(
+        history,
+        "Date,Action,Symbol,Description,Price,Quantity,Fees & Comm,Amount\n"
+        "08/31/2023,Sell,GOOG,ALPHABET INC,$137.90,14.40,$0.02,$1985.74\n",
+    )
 
     with caplog.at_level(logging.WARNING):
-        _load(award, SCHWAB / "schwab_transactions.csv")
+        transactions = _load(award, history)
 
+    assert [
+        (row.date.isoformat(), row.quantity)
+        for row in transactions
+        if row.action is ActionType.SELL
+    ] == [("2023-08-31", Decimal("14.40"))] * 2
     assert (
         f"{award} was imported as INPUT alongside the main Schwab history."
         in caplog.text

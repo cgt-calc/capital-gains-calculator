@@ -3,7 +3,8 @@
 `load` reads the exports, `prepare` runs the first pass over the transactions
 and `calculate` the second, which gives the report. Give `load` and `prepare`
 the same request, and do not run two loads at once in one process: the Schwab
-parser keeps the award prices it read on its class.
+parser keeps the award prices it read on its class. `inspect` describes files
+without calculating, before there is a request.
 
 Nothing here prints a result: progress and warnings go to the log. The one
 question is the original ticker of a spin-off with no known source, asked only
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING
 from .calculator import CapitalGainsCalculator
 from .currency_converter import CurrencyConverter
 from .current_price_fetcher import CurrentPriceFetcher
+from .file_summary import InspectedFile, inspect
 from .isin_converter import IsinConverter
 from .parsers.broker_registry import BrokerRegistry
 from .request import CalculationRequest, check_paths
@@ -31,9 +33,11 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CalculationRequest",
+    "InspectedFile",
     "LoadedInputs",
     "PreparedCalculation",
     "calculate",
+    "inspect",
     "load",
     "prepare",
 ]

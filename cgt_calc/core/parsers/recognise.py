@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections import defaultdict
 import contextlib
 import csv
+from dataclasses import dataclass
 import io
 import logging
 import os
@@ -123,31 +124,154 @@ def _source(path: Path) -> str:
     return "Standard input" if path == STDIN_PATH else shown(path)
 
 
-def _files_of(argument: Path, problems: list[str]) -> list[Path]:
-    """Return the files an INPUT stands for: itself, or a directory's exports."""
+def files_of(argument: Path) -> list[tuple[Path, str | None]]:
+    """List the files an INPUT stands for, each with why it cannot be read, if so.
+
+    A folder stands for the exports directly inside it. One that holds none is
+    listed itself.
+    """
     if argument == STDIN_PATH or not argument.is_dir():
-        return [argument]
+        return [(argument, None)]
     # Not recursive, like every directory option.
     matches = sorted(
         path
         for pattern in ("*.csv", "*.json")
         for path in argument.glob(pattern, case_sensitive=False)
     )
-    files = [path for path in matches if path.is_file()]
-    # Skipping one would leave out the export it stands for without a word.
-    problems.extend(
-        f"{shown(path)} is a folder, a broken link or something else that is not "
-        "a file, so cgt-calc cannot read it. Replace it with the export, or move "
-        f"it out of {shown(argument)}."
-        for path in matches
-        if path not in files
-    )
     if not matches:
-        problems.append(
+        nothing = (
             f"{shown(argument)} holds no CSV or JSON file, so no broker can be "
             "named for it."
         )
-    return files
+        return [(argument, nothing)]
+    # Skipping one would leave out the export it stands for without a word.
+    not_a_file = (
+        "{} is a folder, a broken link or something else that is not a file, so "
+        "cgt-calc cannot read it. Replace it with the export, or move it out of {}."
+    )
+    return [
+        (
+            path,
+            None if path.is_file() else not_a_file.format(shown(path), shown(argument)),
+        )
+        for path in matches
+    ]
+
+
+@dataclass(frozen=True)
+class Recognised:
+    """What a file was recognised as, and the text read from it."""
+
+    broker: type[BaseParser]
+    kind: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Rejected:
+    """Why a file cannot be read as an export."""
+
+    reason: str
+    # What the command line adds once, below the problems of every file.
+    advice: str | None = None
+
+
+def _read(
+    file: Path, brokers: Sequence[type[BaseParser]]
+) -> tuple[str, Sequence[type[BaseParser]]] | Rejected | None:
+    """Read the file as its readers would, and say which of them can read it."""
+    if file == STDIN_PATH:
+        # Read as the options read it, and only once: it cannot be reread.
+        return read_input(file, ENCODING), brokers
+    data = file.read_bytes()
+    if data.startswith(WORKBOOK_SIGNATURES):
+        return Rejected(
+            f"{shown(file)} is a spreadsheet workbook. Save the worksheet "
+            "as a CSV file and pass that."
+        )
+    if data.startswith(PDF_SIGNATURE):
+        return None
+    readers = brokers
+    try:
+        text = data.decode(ENCODING)
+    except UnicodeDecodeError:
+        # Only Hargreaves Lansdown reads a file that is not UTF-8.
+        readers = [HargreavesLansdownParser]
+        try:
+            text = data.decode(HargreavesLansdownParser.encoding)
+        except UnicodeDecodeError:
+            raise not_text_in(ENCODING, file) from None
+    # The readers' own refusal of UTF-16 text without a byte-order mark, on
+    # text whose line ends read as their text files give them: a lone
+    # carriage return, or one before a newline, ends a line as "\n" does.
+    return read_text(io.StringIO(text, newline=None), file, ENCODING), readers
+
+
+def recognise_file(
+    file: Path, argument: Path, brokers: Sequence[type[BaseParser]]
+) -> Recognised | Rejected | None:
+    """Say what one file is, from its contents alone.
+
+    None is a PDF: only the other files say whether it is a contract note.
+    `argument` is the INPUT that gave the file, itself or its folder.
+    """
+    try:
+        read = _read(file, brokers)
+    except ParsingError as err:
+        return Rejected(str(err))
+    if read is None or isinstance(read, Rejected):
+        return read
+    text, readers = read
+    if not text.strip():
+        return Rejected(
+            f"{shown(file)} is empty, so cgt-calc cannot tell which broker it is from."
+        )
+    # A CSV the csv module cannot read, such as one with a quote left
+    # open, is no format's: its reader, given the option, says where.
+    matches: list[tuple[type[BaseParser], str]] = []
+    for broker in readers:
+        with contextlib.suppress(csv.Error):
+            matches += [(broker, kind) for kind in broker.recognise(text, file)]
+    others = []
+    # Every other file is read as UTF-8 only.
+    for name, option, check in OTHER_FILES if readers is brokers else ():
+        with contextlib.suppress(csv.Error):
+            if check(text, file):
+                others.append((name, option))
+    names = [kind for _, kind in matches] + [name for name, _ in others]
+    if len(names) > 1:
+        return Rejected(
+            f"{shown(file)} matches more than one format: {', '.join(names)}.",
+            SEVERAL_HELP,
+        )
+    if others:
+        name, option = others[0]
+        use = (
+            f"pass it with {option}"
+            if option
+            else "pass the exports it was written from, as cgt-calc does "
+            "not read it back"
+        )
+        if file != argument:
+            # Given with its option too, it would then be given twice.
+            use = f"move it out of {shown(argument)} and {use}"
+        return Rejected(f"{shown(file)} is {name}, not a broker export: {use}.")
+    if matches:
+        broker, kind = matches[0]
+        return Recognised(broker, kind, text)
+    if readers is not brokers:
+        # Not UTF-8, and not the export that need not be.
+        return Rejected(str(not_text_in(ENCODING, file)))
+    return Rejected(f"{shown(file)} is not recognised.", NOT_RECOGNISED_HELP)
+
+
+def pdf_rejected(pdf: Path) -> str:
+    """Say why a PDF with no Transaction Summary in its folder is not read."""
+    return (
+        f"{shown(pdf)} is a PDF. cgt-calc reads a PDF only as a "
+        "Hargreaves Lansdown contract note, in the folder of the "
+        "Transaction Summary passed with it."
+    )
 
 
 def _identity(path: Path) -> tuple[int, int]:
@@ -168,8 +292,7 @@ class _Recogniser:
         # The problems with what a file holds. The others are about how an input
         # was given, such as the same file twice.
         self.rejected: list[RejectedInput] = []
-        self.unrecognised = False
-        self.several = False
+        self.advice: set[str | None] = set()
         self.lines: list[str] = []
         self.groups: dict[type[BaseParser], list[PlainInput]] = defaultdict(list)
         self.pdfs: list[tuple[Path, int]] = []
@@ -193,7 +316,11 @@ class _Recogniser:
 
     def add(self, argument: Path) -> None:
         """Recognise the files one INPUT stands for."""
-        for file in _files_of(argument, self.problems):
+        files = files_of(argument)
+        self.problems += [problem for _, problem in files if problem]
+        for file, problem in files:
+            if problem:
+                continue
             if file != STDIN_PATH:
                 identity = _identity(file)
                 if identity in self.seen:
@@ -210,94 +337,17 @@ class _Recogniser:
         self.problems.append(reason)
         self.rejected.append(RejectedInput(file, reason))
 
-    def _read(self, file: Path) -> tuple[str, Sequence[type[BaseParser]]] | None:
-        """Read the file as its readers would, and say which of them can read it."""
-        if file == STDIN_PATH:
-            # Read as the options read it, and only once: it cannot be reread.
-            return read_input(file, ENCODING), self.brokers
-        data = file.read_bytes()
-        if data.startswith(WORKBOOK_SIGNATURES):
-            self._reject(
-                file,
-                f"{shown(file)} is a spreadsheet workbook. Save the worksheet "
-                "as a CSV file and pass that.",
-            )
-            return None
-        if data.startswith(PDF_SIGNATURE):
+    def _recognise(self, file: Path, argument: Path) -> None:
+        found = recognise_file(file, argument, self.brokers)
+        if found is None:
             # Its line waits for every HL file to be known, in its place.
             self.pdfs.append((file, len(self.lines)))
             self.lines.append("")
-            return None
-        readers = self.brokers
-        try:
-            text = data.decode(ENCODING)
-        except UnicodeDecodeError:
-            # Only Hargreaves Lansdown reads a file that is not UTF-8.
-            readers = [HargreavesLansdownParser]
-            try:
-                text = data.decode(HargreavesLansdownParser.encoding)
-            except UnicodeDecodeError:
-                raise not_text_in(ENCODING, file) from None
-        # The readers' own refusal of UTF-16 text without a byte-order mark, on
-        # text whose line ends read as their text files give them: a lone
-        # carriage return, or one before a newline, ends a line as "\n" does.
-        return read_text(io.StringIO(text, newline=None), file, ENCODING), readers
-
-    def _recognise(self, file: Path, argument: Path) -> None:
-        try:
-            read = self._read(file)
-        except ParsingError as err:
-            self._reject(file, str(err))
-            return
-        if read is None:
-            return
-        text, readers = read
-        if not text.strip():
-            self._reject(
-                file,
-                f"{shown(file)} is empty, so cgt-calc cannot tell which broker "
-                "it is from.",
-            )
-            return
-        # A CSV the csv module cannot read, such as one with a quote left
-        # open, is no format's: its reader, given the option, says where.
-        matches: list[tuple[type[BaseParser], str]] = []
-        for broker in readers:
-            with contextlib.suppress(csv.Error):
-                matches += [(broker, kind) for kind in broker.recognise(text, file)]
-        others = []
-        # Every other file is read as UTF-8 only.
-        for name, option, check in OTHER_FILES if readers is self.brokers else ():
-            with contextlib.suppress(csv.Error):
-                if check(text, file):
-                    others.append((name, option))
-        names = [kind for _, kind in matches] + [name for name, _ in others]
-        if len(names) > 1:
-            self.several = True
-            self._reject(
-                file,
-                f"{shown(file)} matches more than one format: {', '.join(names)}.",
-            )
-        elif others:
-            name, option = others[0]
-            use = (
-                f"pass it with {option}"
-                if option
-                else "pass the exports it was written from, as cgt-calc does "
-                "not read it back"
-            )
-            if file != argument:
-                # Given with its option too, it would then be given twice.
-                use = f"move it out of {shown(argument)} and {use}"
-            self._reject(file, f"{shown(file)} is {name}, not a broker export: {use}.")
-        elif matches:
-            self._take(file, text, *matches[0])
-        elif readers is not self.brokers:
-            # Not UTF-8, and not the export that need not be.
-            self._reject(file, str(not_text_in(ENCODING, file)))
+        elif isinstance(found, Rejected):
+            self.advice.add(found.advice)
+            self._reject(file, found.reason)
         else:
-            self.unrecognised = True
-            self._reject(file, f"{shown(file)} is not recognised.")
+            self._take(file, found.text, found.broker, found.kind)
 
     def _take(self, file: Path, text: str, broker: type[BaseParser], kind: str) -> None:
         """Give the recognised file to its broker, unless something rules it out."""
@@ -370,19 +420,17 @@ class _Recogniser:
                     "row of the summary names it"
                 )
             else:
-                self._reject(
-                    pdf,
-                    f"{shown(pdf)} is a PDF. cgt-calc reads a PDF only as a "
-                    "Hargreaves Lansdown contract note, in the folder of the "
-                    "Transaction Summary passed with it.",
-                )
+                self._reject(pdf, pdf_rejected(pdf))
         for line in filter(None, self.lines):
             LOGGER.info(style_text(line, colour=Fore.CYAN, stream=sys.stderr))
         if self.problems:
             details = [
                 *self.problems,
-                *([NOT_RECOGNISED_HELP] if self.unrecognised else []),
-                *([SEVERAL_HELP] if self.several else []),
+                *(
+                    advice
+                    for advice in (NOT_RECOGNISED_HELP, SEVERAL_HELP)
+                    if advice in self.advice
+                ),
             ]
             raise CgtError(
                 "cgt-calc cannot use every INPUT:\n"

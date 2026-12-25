@@ -86,7 +86,8 @@ class HargreavesLansdownParser(
         """Extract precise execution data from a single HL Contract Note PDF."""
         text = ""
         try:
-            with pdfplumber.open(pdf_path) as pdf:
+            # pdfplumber leaves a file it opened itself open when a page is damaged.
+            with pdf_path.open("rb") as file, pdfplumber.open(file) as pdf:
                 for page in pdf.pages:
                     extracted = page.extract_text()
                     if extracted:
