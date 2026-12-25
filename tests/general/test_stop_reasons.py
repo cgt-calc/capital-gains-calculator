@@ -273,7 +273,9 @@ def test_each_file_that_is_no_export_is_given_with_its_own_reason(
             ),
         ),
     ]
-    assert error.rejected_inputs == (*before_the_conflict, *after_it)
+    # Read by name, as a program does: a named tuple equals any tuple of its values.
+    rejected = [(item.path, item.reason) for item in error.rejected_inputs]
+    assert rejected == [*before_the_conflict, *after_it]
     assert str(error).splitlines() == [
         "cgt-calc cannot use every INPUT:",
         *(f"  {reason}" for _, reason in before_the_conflict),
