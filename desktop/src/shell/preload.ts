@@ -26,14 +26,17 @@ export type Answer = "hand" | "note" | "words" | "verdict" | "asked";
 const desktop = {
   platform: process.platform,
   painted: (at: number): void => ipcRenderer.send("painted", at),
-  onRecorded: (action: () => void): unknown => ipcRenderer.once("recorded", () => action()),
+  onRecorded: (action: () => void): void => {
+    ipcRenderer.once("recorded", () => action());
+  },
   calculate: (): Promise<Figures> => ipcRenderer.invoke("calculate"),
   savePdf: (): Promise<string> => ipcRenderer.invoke("save-pdf"),
   savePicture: (typeface: string): Promise<string> => ipcRenderer.invoke("save-picture", typeface),
   checks: (): Promise<Checks> => ipcRenderer.invoke("checks"),
   addFile: (): Promise<Checks> => ipcRenderer.invoke("add-file"),
   dropFile: (file: File): Promise<Checks> => ipcRenderer.invoke("drop-file", webUtils.getPathForFile(file)),
-  answer: (kind: Answer, value: string, item?: number): Promise<Checks> =>
+  // The item is a place in the hand list, or a remembered file's place.
+  answer: (kind: Answer, value: string, item?: number | string): Promise<Checks> =>
     ipcRenderer.invoke("answer", kind, value, item),
   ranAnimation: (run: Omit<Run, "hz">): Promise<Checks> => ipcRenderer.invoke("ran-animation", run),
   reopen: (): Promise<void> => ipcRenderer.invoke("reopen"),

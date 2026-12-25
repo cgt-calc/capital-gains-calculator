@@ -14,6 +14,7 @@ only paths and addresses of the app's own processes are printed.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -78,7 +79,14 @@ KEPT = [
     "window/blob_storage/*",
 ]
 
+# Devices and pipes, which are no files. Shared memory is one, and so are Windows' network
+# shares and its disks without a letter.
+DEVICE = re.compile(r"/dev/(?!shm/)|/proc/|\\Device\\(?!Mup|Harddisk)")
+# Not a pass, but no proof of a write outside the app's folders either.
+UNSEEN = "something whose opening was not recorded"
+
 SECONDS_FOR_A_START = 120
+SECONDS_TO_BE_READY = 60
 
 
 class Event(NamedTuple):
@@ -96,8 +104,9 @@ class Start:
 
     programs: list[tuple[int, str]] = field(default_factory=list)
     running: dict[int, str] = field(default_factory=dict)
-    writes: set[str] = field(default_factory=set)
-    requests: set[str] = field(default_factory=set)
+    # Each path and each address, with the programs that wrote to it or asked for it.
+    writes: dict[str, set[str]] = field(default_factory=dict)
+    requests: dict[str, set[str]] = field(default_factory=dict)
 
 
 def follow(events: Iterable[Event], first: int, program: str) -> Start:
@@ -123,11 +132,26 @@ def follow(events: Iterable[Event], first: int, program: str) -> Start:
             continue
         elif event.kind == "end":
             start.running.pop(event.pid, None)
-        elif event.kind == "write":
-            start.writes.add(event.what)
         else:
-            start.requests.add(event.what)
+            done = start.writes if event.kind == "write" else start.requests
+            who = start.running.get(event.pid) or f"process {event.pid}"
+            done.setdefault(event.what, set()).add(who)
     return start
+
+
+def by(programs: Iterable[str]) -> str:
+    """Name programs without their places."""
+    return "by " + ", ".join(sorted({re.split(r"[\\/]", one)[-1] for one in programs}))
+
+
+def call(*command: str | Path) -> None:
+    """Run one of the system's tools, and tell what it said if it fails."""
+    done = subprocess.run(
+        command, capture_output=True, encoding="utf-8", errors="replace", check=False
+    )
+    if done.returncode:
+        said = f"{done.stdout[-500:]} {done.stderr[-500:]}"
+        raise OSError(f"{command[0]} ended with {done.returncode}: {said}")
 
 
 class Recorder:
@@ -146,15 +170,19 @@ class Recorder:
         with subprocess.Popen(
             [program, "--run-checks"],
             stdout=subprocess.PIPE,
+            # Not this program's own: that was opened before the recording, so Windows could
+            # not tell what the app's messages are written to.
+            stderr=subprocess.PIPE,
             env={**os.environ, **planted},
             encoding="utf-8",
         ) as process:
             try:
-                said, _ = process.communicate(timeout=SECONDS_FOR_A_START)
+                said, messages = process.communicate(timeout=SECONDS_FOR_A_START)
             except subprocess.TimeoutExpired:
                 # Leaving this block waits for the app, however long it takes.
                 process.kill()
                 raise
+        print(messages, file=sys.stderr)
         # The helpers may outlive the first process by a moment.
         time.sleep(3)
         return process.pid, said
@@ -163,11 +191,14 @@ class Recorder:
         """Stop, and return what happened during each run, or more than that."""
         raise NotImplementedError
 
+    def close(self) -> None:
+        """End whatever still records, however far the recording came."""
+
 
 class Strace(Recorder):
     """Linux: `strace` follows a program and all its children, and nothing else."""
 
-    LINE = re.compile(r"(\d+)\s+(.*)")
+    LINE = re.compile(r"(\d+)<(.*?)>\s+(.*)")
     CALL = re.compile(r"(\w+)\((.*)\)\s+= (-?\d+|\?)", re.DOTALL)
     PATH = re.compile(r'(?:<([^<>]*)>, )?"((?:[^"\\]|\\.)*)"')
     ADDRESS = re.compile(r'sa_family=AF_INET6?, .*?htons\((\d+)\).*?"([^"]+)"')
@@ -193,7 +224,8 @@ class Strace(Recorder):
         self.runs += 1
         strace = [
             str(shutil.which("strace")),
-            *("-u", getpass.getuser(), "-f", "-y", "-q", "-s", "300", "-o", recording),
+            # Y: each line names its thread, or its program where a thread has no name.
+            *("-u", getpass.getuser(), "-f", "-yY", "-q", "-s", "300", "-o", recording),
             # Not signal=none: it also hides the end of a process that a signal stopped.
             "-e",
             f"trace=process,io_uring_setup,{self.MAKES_FILES},{self.CONTACTS}",
@@ -210,7 +242,7 @@ class Strace(Recorder):
         if run.returncode in {124, 137}:
             raise TimeoutError(f"the app did not end in {SECONDS_FOR_A_START} seconds")
         with recording.open(encoding="utf-8", errors="replace") as lines:
-            return int(lines.readline().split()[0]), run.stdout
+            return self._split(lines.readline())[0], run.stdout
 
     def stop(self) -> list[list[Event]]:
         """Read the recordings."""
@@ -224,13 +256,13 @@ class Strace(Recorder):
         begun: dict[int, str] = {}
         with recording.open(encoding="utf-8", errors="replace") as lines:
             for line in lines:
-                pid, text = self._split(line)
+                pid, name, text = self._split(line)
                 first = first or pid
                 if pid not in seen:
                     seen.add(pid)
                     # strace follows only the children of the program it started.
                     if pid != first:
-                        yield Event("start", pid, parent=first)
+                        yield Event("start", pid, name, first)
                 if text.startswith("+++"):
                     seen.discard(pid)
                     yield Event("end", pid)
@@ -242,11 +274,11 @@ class Strace(Recorder):
                         text = begun.pop(pid) + text[resumed.end() :]
                     yield from self._call(pid, text)
 
-    def _split(self, line: str) -> tuple[int, str]:
+    def _split(self, line: str) -> tuple[int, str, str]:
         match = self.LINE.match(line)
         if not match:
             raise ValueError("strace wrote a line without a process.")
-        return int(match[1]), match[2].strip()
+        return int(match[1]), match[2], match[3].strip()
 
     def _call(self, pid: int, text: str) -> Iterator[Event]:
         match = self.CALL.match(text)
@@ -286,56 +318,97 @@ class Eslogger(Recorder):
     PACKET = re.compile(r"([\d.]+) \((.*?)\) IP6? \S+ > (\S+):")
     OWNER = re.compile(r"\be?proc [^:,]*:(\d+)")
 
+    def __init__(self, raw: Path) -> None:
+        """Keep the started tools, so that both can be ended again."""
+        super().__init__(raw)
+        self.tools: dict[str, subprocess.Popen[bytes]] = {}
+
     def start(self) -> None:
-        """Start both, and wait until each shows that it is running."""
+        """Start both, and wait until each has written something we did."""
         # eslogger leaves out its own process group, so it cannot share this one.
-        self.files = self._start("eslogger", *self.WATCHED.split())
-        # N, P and D: each packet's program, its process number and the direction.
-        self.network = self._start(
-            "tcpdump", "-i", "pktap,all", "-kNPD", "-n", "-l", "-tt"
-        )
-        self._wait_for("tcpdump.err", "listening on")
+        self._start("eslogger", *self.WATCHED.split())
+        # N, P and D: each packet's program, its process number and the direction. Written as
+        # -kNPD they would be options of their own, and D lists the interfaces and ends.
+        self._start("tcpdump", "-i", "pktap,all", "-k", "NPD", "-n", "-l", "-tt")
         self._flush()
 
-    def _start(self, program: str, *options: str) -> subprocess.Popen[bytes]:
+    def _start(self, program: str, *options: str) -> None:
         with (
             (self.raw / program).open("wb") as output,
             (self.raw / f"{program}.err").open("wb") as errors,
         ):
-            return subprocess.Popen(
+            self.tools[program] = subprocess.Popen(
                 ["sudo", program, *options],
                 stdout=output,
                 stderr=errors,
                 start_new_session=True,
             )
 
-    def _wait_for(self, name: str, text: str) -> None:
-        for _ in range(100):
-            if text in (self.raw / name).read_text(errors="replace"):
-                return
-            time.sleep(0.2)
-        errors = (self.raw / name).read_text(errors="replace")
-        raise TimeoutError(f"{name} did not start: {errors[:300]}")
-
     def _flush(self) -> None:
-        """Run a program of our own until eslogger has written that it saw it."""
-        marker = self.raw / f"marker-{time.monotonic_ns()}"
-        for _ in range(100):
-            subprocess.run(["/bin/test", "-e", marker], check=False)
-            with (self.raw / "eslogger").open("rb") as output:
-                output.seek(max(0, output.seek(0, os.SEEK_END) - 2_000_000))
-                if marker.name.encode() in output.read():
+        """Run a program and ask for a connection until both have written it down."""
+        marker = f"marker-{time.monotonic_ns()}"
+        files = network = False
+        ready = time.monotonic() + SECONDS_TO_BE_READY
+        with socket.socket() as refusing:
+            refusing.bind(("127.0.0.1", 0))
+            address = refusing.getsockname()
+            while time.monotonic() < ready:
+                subprocess.run(["/bin/test", "-e", marker], check=False)
+                with socket.socket() as asking:
+                    asking.connect_ex(address)
+                time.sleep(0.2)
+                with (self.raw / "eslogger").open("rb") as output:
+                    output.seek(max(0, output.seek(0, os.SEEK_END) - 2_000_000))
+                    files = marker.encode() in output.read()
+                asked = f"127.0.0.1:{address[1]}"
+                network = any(asked == event.what for _, event in self._packets())
+                if files and network:
                     return
-            time.sleep(0.2)
-        errors = (self.raw / "eslogger.err").read_text()
-        raise TimeoutError(f"eslogger shows no events: {errors[:300]}")
+        seen = f"files {files}, connections {network}"
+        raise TimeoutError(f"not recording: {seen}. {self._state(address[1])}")
+
+    def _state(self, port: int) -> str:
+        """Tell how both tools are doing, with none of the machine's own traffic."""
+        processes = subprocess.run(
+            ["ps", "-A", "-o", "pgid=", "-o", "pid=", "-o", "stat=", "-o", "command="],
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+        ).stdout.splitlines()
+        state = []
+        for name, tool in self.tools.items():
+            size = (self.raw / name).stat().st_size
+            said = (self.raw / f"{name}.err").read_text(errors="replace")
+            running = [one for one in processes if one.split()[0] == str(tool.pid)]
+            state.append(
+                f"{name}: exit status {tool.poll()}, processes {running}, "
+                f"wrote {size} bytes, said {said[-500:]!r}"
+            )
+        ours = [
+            line
+            for line in (self.raw / "tcpdump").read_text(errors="replace").splitlines()
+            if f"127.0.0.1.{port}" in line
+        ]
+        return "; ".join([*state, f"packets of our own: {ours[:3]}"])
+
+    def close(self) -> None:
+        """End both. Only root may, and sudo and its tool share a process group."""
+        for name, tool in self.tools.items():
+            if tool.poll() is not None:
+                continue
+            try:
+                call("sudo", "kill", "-KILL", "--", f"-{tool.pid}")
+                tool.wait(timeout=30)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                # The other one has to end too, and an earlier error has to stay the last.
+                print(f"{name} may still be running: {error}", file=sys.stderr)
 
     def stop(self) -> list[list[Event]]:
         """Stop both once the last events are written, and read them."""
         self._flush()
-        for process in (self.files, self.network):
-            subprocess.run(["sudo", "kill", "-INT", str(process.pid)], check=True)
-            process.wait(timeout=30)
+        for tool in self.tools.values():
+            call("sudo", "kill", "-INT", str(tool.pid))
+            tool.wait(timeout=30)
         dropped = re.search(
             r"(\d+) packets? dropped by kernel", (self.raw / "tcpdump.err").read_text()
         )
@@ -402,27 +475,42 @@ class Eslogger(Recorder):
 
 
 class EventTracing(Recorder):
-    """Windows: the event tracing built into the system, for all four subjects."""
+    """Windows: the event tracing built into the system, for all five subjects."""
 
     SESSION = "cgt-calc-test-build"
-    PROCESS, FILE, NETWORK, NAMES = (
+    PROCESS, FILE, NETWORK, SOCKETS, NAMES = (
         f"Microsoft-Windows-{name}"
-        for name in ("Kernel-Process", "Kernel-File", "Kernel-Network", "DNS-Client")
+        for name in (
+            "Kernel-Process",
+            "Kernel-File",
+            "Kernel-Network",
+            "Winsock-AFD",
+            "DNS-Client",
+        )
     )
-    # Starts and ends; opening, writing, renaming and making files; both IP versions; all.
+    # Starts and ends; all that is done with files, as closing them comes only with the
+    # rest; both IP versions; what programs ask of sockets; all.
     # The names' only mark is in the upper half, so a shorter mask would leave them out.
     SUBJECTS = (
         (PROCESS, "0x10"),
-        (FILE, "0x1A80"),
+        (FILE, "0x18A0"),
         (NETWORK, "0x30"),
+        (SOCKETS, "0x4"),
         (NAMES, "0xFFFFFFFFFFFFFFFF"),
     )
-    OPENED, WRITTEN, RENAMED, LINKED, MADE = "12", "16", "27", "28", "30"
+    OPENED, CLOSED, WRITTEN, RENAMED, LINKED, MADE = "12", "14", "16", "27", "28", "30"
+    # The end of what was asked for, with its outcome. The second outcome is a link.
+    DONE, FAILED, SENT_ELSEWHERE = "24", 0x80000000, 0x104
     # The ways of opening a file that replace what it held.
     REPLACING = (0, 4, 5)
     # Connecting and sending, over TCP and UDP and both IP versions.
     CONTACTS = ("10", "12", "26", "28", "42", "58")
+    # A socket made, and an address given to it to send or connect to. The network's own
+    # events do not name the program when a connection is refused.
+    SOCKET_MADE, ADDRESSED = "1000", ("1007", "1013", "1018", "1021")
+    IPV4, IPV6 = 2, 23
     NAME_ASKED = "3006"
+    PIPE = "\\Device\\NamedPipe"
 
     def start(self) -> None:
         """Start the session. `logman` returns once it is running."""
@@ -431,27 +519,29 @@ class EventTracing(Recorder):
             action = "update" if number else "create"
             extra = [] if number else where
             subject_and_level = ["-p", subject, what, "5"]
-            self._logman(action, "trace", self.SESSION, *subject_and_level, *extra)
+            trace = (action, "trace", self.SESSION, *subject_and_level, *extra)
+            call("logman", *trace, "-ets")
 
-    def _logman(self, *command: str | Path) -> None:
-        subprocess.run(
-            ["logman", *command, "-ets"], check=True, stdout=subprocess.DEVNULL
-        )
+    def close(self) -> None:
+        """End the session, which would otherwise outlive this program."""
+        # It refuses when there is none, as after a recording that came to its end.
+        stop = ["logman", "stop", self.SESSION, "-ets"]
+        subprocess.run(stop, capture_output=True, check=False)
 
     def stop(self) -> list[list[Event]]:
         """Stop the session and read it."""
-        self._logman("stop", self.SESSION)
+        call("logman", "stop", self.SESSION, "-ets")
         text = self.raw / "all.xml"
-        subprocess.run(
-            ["tracerpt", self.raw / "all.etl", "-o", text, "-of", "XML", "-lr", "-y"],
-            check=True,
-            stdout=subprocess.DEVNULL,
-        )
+        etl = self.raw / "all.etl"
+        call("tracerpt", etl, "-o", text, "-of", "XML", "-lr", "-y")
         self.drives = self._drives()
         self.opened: dict[str, str] = {}
+        self.opening: dict[str, str] = {}
+        self.pipes: dict[int, str] = {}
+        self.owners: dict[str, int] = {}
         events = [event for one in self._found(text) if (event := self._event(*one))]
         # One recording covers both runs.
-        return [events] * 2
+        return [[self._explained(event) for event in events]] * 2
 
     def _drives(self) -> dict[str, str]:
         """Map the system's own names of the drives to their letters."""
@@ -501,21 +591,55 @@ class EventTracing(Recorder):
             return self._file(number, pid, values)
         if provider == self.NETWORK and number in self.CONTACTS:
             return Event("connect", int(values["PID"], 0), self._address(values))
+        if provider == self.SOCKETS and number == self.SOCKET_MADE:
+            self.owners[values["Endpoint"]] = int(values["ProcessId"], 0)
+        if provider == self.SOCKETS and number in self.ADDRESSED:
+            # Without an address it goes where the socket is connected already.
+            if not int(values["AddressLen"], 0):
+                return None
+            pid = self.owners.get(values["Endpoint"], pid)
+            return Event("connect", pid, self._asked_for(values["Address"]))
         if provider == self.NAMES and number == self.NAME_ASKED:
             return Event("connect", pid, f"name {values['QueryName']}")
         return None
 
     def _file(self, number: str, pid: int, values: dict[str, str]) -> Event | None:
         path = self._path(values.get("FileName") or values.get("FilePath") or "")
+        file, key = values.get("FileObject", ""), int(values.get("FileKey", "0"), 0)
+        if self.opened.get(file, "").startswith(self.PIPE):
+            self.pipes[key] = self.opened[file]
+        if number == self.DONE:
+            # An open that failed or was sent elsewhere leaves nothing to close, and the
+            # system gives its number to the next file too.
+            file, status = self.opening.pop(values["Irp"], ""), int(values["Status"], 0)
+            if status >= self.FAILED or status == self.SENT_ELSEWHERE:
+                self.opened.pop(file, None)
+            return None
         if number == self.OPENED:
-            self.opened[values["FileObject"]] = path
+            self.opened[file] = path
+            self.opening[values["Irp"]] = file
             if int(values["CreateOptions"], 0) >> 24 not in self.REPLACING:
                 return None
+        elif number == self.CLOSED:
+            # The system gives the closed file's number to the next one.
+            self.opened.pop(file, None)
+            return None
         elif number == self.WRITTEN:
-            path = self.opened.get(values["FileObject"], "a file opened earlier")
+            path = self.opened.get(file) or f"{UNSEEN}: {key:#x}"
         elif number not in {self.RENAMED, self.LINKED, self.MADE}:
             return None
         return Event("write", pid, path)
+
+    def _explained(self, event: Event) -> Event:
+        """Name the pipe whose other end was opened.
+
+        A program that makes a pipe does not open its own end. The system marks that end by
+        adding one to the key of the other end, and no file has an odd key.
+        """
+        if not event.what.startswith(UNSEEN):
+            return event
+        key = int(event.what.rpartition(" ")[2], 16)
+        return event._replace(what=self.pipes.get(key - 1, event.what))
 
     def _path(self, path: str) -> str:
         for device, letter in self.drives.items():
@@ -531,6 +655,19 @@ class EventTracing(Recorder):
             port = int.from_bytes(port.to_bytes(2, "little"), "big")
         return f"{address}:{port}"
 
+    def _asked_for(self, written: str) -> str:
+        """Return the address and port a program gave, written as bytes or as text."""
+        if re.fullmatch(r"([\d.]+|\[[\da-fA-F:.]+\]):\d+", written):
+            return re.sub(r"[\[\]]", "", written)
+        with contextlib.suppress(ValueError):
+            given = bytes.fromhex(written.removeprefix("0x"))
+            kind, port = int.from_bytes(given[:2], "little"), int.from_bytes(given[2:4])
+            if kind == self.IPV4:
+                return f"{ipaddress.IPv4Address(given[4:8])}:{port}"
+            if kind == self.IPV6:
+                return f"{ipaddress.IPv6Address(given[8:24])}:{port}"
+        return f"an address written as {written!r}"
+
 
 class System(NamedTuple):
     """Where one system keeps things."""
@@ -542,6 +679,8 @@ class System(NamedTuple):
     resources: str
     # Where the system's services leave files for an app.
     shared: list[Path]
+    # What the system itself keeps for an app outside the app's folders.
+    records: tuple[Path, ...] = ()
 
 
 def this_system() -> System:
@@ -549,17 +688,28 @@ def this_system() -> System:
     home = Path.home()
     if sys.platform == "darwin":
         library = home / "Library"
-        places = ("DARWIN_USER_TEMP_DIR", "DARWIN_USER_CACHE_DIR")
-        own = [
-            subprocess.check_output(["getconf", place], text=True) for place in places
-        ]
+        temporary, caches = (
+            Path(
+                subprocess.check_output(["getconf", place], text=True).strip()
+            ).resolve()
+            for place in ("DARWIN_USER_TEMP_DIR", "DARWIN_USER_CACHE_DIR")
+        )
         return System(
             Eslogger,
             library / "Application Support" / NAME,
             library / "Caches" / NAME,
             f"Contents/MacOS/{NAME}",
             "Contents/Resources",
-            [library, *(Path(place.strip()) for place in own)],
+            [library, temporary, caches],
+            # The window's settings and state, and the drawing library's compiled code for
+            # the app and for its helpers.
+            (
+                library / "Preferences" / f"{BUNDLE}.plist",
+                library / "Saved Application State" / f"{BUNDLE}.savedState",
+                caches / BUNDLE,
+                caches / f"{BUNDLE}.helper",
+                caches / f"{BUNDLE}.helper.GPU",
+            ),
         )
     if sys.platform == "win32":
         local = Path(os.environ["LOCALAPPDATA"])
@@ -579,14 +729,28 @@ def this_system() -> System:
 
 def named_files(system: System) -> set[str]:
     """List what carries the app's name outside its folders, whoever made it."""
-    return {
-        path
-        for place in system.shared
-        for folder, folders, names in os.walk(place)
-        for name in (*folders, *names)
-        if "cgt-calc" in name.lower()
-        and not is_inside(path := str(Path(folder) / name), system)
-    }
+    found = set()
+    for place in system.shared:
+        for folder, folders, names in os.walk(place):
+            found |= {
+                path
+                for name in (*folders, *names)
+                if "cgt-calc" in name.lower()
+                and not is_inside(path := str(Path(folder) / name), system)
+            }
+            # Windows keeps old names of its folders as links, and one leads to the folder
+            # it is in. os.walk leaves out only the other kind of link by itself.
+            folders[:] = [
+                name for name in folders if not os.path.isjunction(Path(folder) / name)
+            ]
+    return found
+
+
+def is_within(path: str | Path, folder: str | Path) -> bool:
+    """Tell whether a path is this folder or in it."""
+    place, top = os.path.normcase(path), os.path.normcase(folder)
+    # Without a name of its own, a folder would be the one above all others.
+    return bool(top) and (place == top or place.startswith(top + os.sep))
 
 
 def is_inside(path: str, system: System) -> bool:
@@ -594,12 +758,16 @@ def is_inside(path: str, system: System) -> bool:
 
     What is above them is itself a folder, which a new home may not have yet.
     """
-    place = os.path.normcase(path)
     return any(
-        place == folder
-        or place.startswith(folder + os.sep)
-        or folder.startswith(place + os.sep)
-        for folder in (os.path.normcase(system.data), os.path.normcase(system.cache))
+        is_within(path, folder) or is_within(folder, path)
+        for folder in (system.data, system.cache)
+    )
+
+
+def is_allowed_outside(path: str, system: System) -> bool:
+    """Tell whether a path is a device, or what the system itself keeps for the app."""
+    return bool(DEVICE.match(path)) or any(
+        is_within(path, record) for record in system.records
     )
 
 
@@ -652,11 +820,19 @@ class Finding(NamedTuple):
 
 def judge(start: Start, system: System, app: Path, first: int, said: str) -> Finding:
     """Judge what the app's own start did, and whether the recording shows all of it."""
-    failed = [f"contacted {address}" for address in sorted(start.requests)]
+    outside = {
+        path: by(programs)
+        for path, programs in sorted(start.writes.items())
+        if not is_inside(path, system) and not is_allowed_outside(path, system)
+    }
+    failed = [
+        f"contacted {address} ({by(programs)})"
+        for address, programs in sorted(start.requests.items())
+    ]
     failed += [
-        f"wrote outside its folders: {path}"
-        for path in sorted(start.writes)
-        if not is_inside(path, system) and not is_system_place(path)
+        f"wrote outside its folders: {path} ({who})"
+        for path, who in outside.items()
+        if not path.startswith(UNSEEN)
     ]
     core = app / system.resources / "core" / ("core.exe" if os.name == "nt" else "core")
     others = [
@@ -682,6 +858,11 @@ def judge(start: Start, system: System, app: Path, first: int, said: str) -> Fin
         f"no recorded end: {program or 'a process'} ({pid})"
         for pid, program in start.running.items()
     ]
+    incomplete += [
+        f"wrote {what} ({who})"
+        for what, who in outside.items()
+        if what.startswith(UNSEEN)
+    ]
     try:
         told = json.loads(said)
     except ValueError:
@@ -692,35 +873,55 @@ def judge(start: Start, system: System, app: Path, first: int, said: str) -> Fin
     return Finding(failed, incomplete)
 
 
-def is_system_place(path: str) -> bool:
-    """Tell whether a path is a device, or what macOS itself records for an app."""
-    if sys.platform == "win32":
-        # Pipes, sockets and consoles, but not a network share or a disk without a letter.
-        files = ("\\Device\\Mup", "\\Device\\Harddisk")
-        return path.startswith("\\Device\\") and not path.startswith(files)
-    if path.startswith(("/dev/", "/proc/")):
-        # Files in shared memory are files like any other.
-        return "/shm/" not in path
-    return sys.platform == "darwin" and any(
-        part.startswith(BUNDLE) for part in Path(path).parts
-    )
+def inventory(start: Start, left: Iterable[str], system: System) -> list[str]:
+    """List all that the app wrote, and what other programs left for it.
 
-
-def check_left_behind(folder: Path) -> list[str]:
-    """Show that a planted report and planted figures would be found."""
-    folder.mkdir()
-    (folder / "report.bin").write_bytes(b"%PDF-1.7")
-    (folder / "checks.json").write_text('{"gain": 25170.57}')
-    found = left_behind([folder])
-    wanted = ("a report was kept: report.bin", "figures were kept: checks.json")
+    What is allowed nowhere is not in this list, but among the reasons for a failure.
+    """
+    others = dict.fromkeys(left, "by another program")
+    written = {path: by(programs) for path, programs in start.writes.items()}
     return [
-        f"the planted fault was missed: {one}" for one in wanted if one not in found
+        f"{'Wrote' if is_inside(path, system) else 'Allowed outside'}: {path} ({who})"
+        for path, who in sorted({**others, **written}.items())
+        if is_inside(path, system) or is_allowed_outside(path, system)
     ]
 
 
-def shown(path: str) -> str:
-    """Leave the user's name and numbered items out of a printed path."""
-    return path.replace(str(Path.home()), "~")
+def check_left_behind(folder: Path) -> list[str]:
+    """Show that each kind of planted report, figure and unknown file would be found."""
+    planted = {
+        "report.bin": b"%PDF-1.7",
+        "report.pdf": b"a report in another form",
+        "checks.json": b'{"gain": 25170.57}',
+        "rates.csv": b"25,170.57",
+        "isins.csv": "25,170.57".encode("utf-16-le"),
+        "unknown.txt": b"nothing",
+    }
+    folder.mkdir()
+    for name, content in planted.items():
+        (folder / name).write_bytes(content)
+    wanted = {
+        "a report was kept: report.bin",
+        "a report was kept: report.pdf",
+        "figures were kept: checks.json",
+        "figures were kept: rates.csv",
+        "figures were kept: isins.csv",
+        *(
+            f"not a file the app may keep: {name}"
+            for name in ("report.bin", "report.pdf", "unknown.txt")
+        ),
+    }
+    missed = wanted.symmetric_difference(left_behind([folder]))
+    return [f"wrong about a planted file: {one}" for one in sorted(missed)]
+
+
+def shown(text: str, system: System) -> str:
+    """Name the app's folders and the home folder instead of saying where they are."""
+    # On Windows the cache folder is inside the other one, so it comes first.
+    places = {system.cache: "cache", system.data: "data", Path.home(): "~"}
+    for place, name in places.items():
+        text = text.replace(str(place), name)
+    return text
 
 
 def record(app: Path, system: System, raw: Path, ports: list[int]) -> Finding:
@@ -735,15 +936,18 @@ def record(app: Path, system: System, raw: Path, ports: list[int]) -> Finding:
     if sys.platform == "win32":
         planted_requests.append("name planted.invalid")
     recorder = system.recorder(raw)
-    recorder.start()
-    first, said = recorder.run(app / system.program, {})
-    kept = left_behind({system.data, system.cache})
-    after = named_files(system) - before
-    control_first, _ = recorder.run(
-        control / system.program,
-        {"PLANTED_FILE": planted_file, "PLANTED_PORTS": ",".join(map(str, ports))},
-    )
-    app_events, control_events = recorder.stop()
+    try:
+        recorder.start()
+        first, said = recorder.run(app / system.program, {})
+        kept = left_behind({system.data, system.cache})
+        after = named_files(system) - before
+        control_first, _ = recorder.run(
+            control / system.program,
+            {"PLANTED_FILE": planted_file, "PLANTED_PORTS": ",".join(map(str, ports))},
+        )
+        app_events, control_events = recorder.stop()
+    finally:
+        recorder.close()
 
     faulty = follow(control_events, control_first, str(control / system.program))
     start = follow(app_events, first, str(app / system.program))
@@ -759,20 +963,16 @@ def record(app: Path, system: System, raw: Path, ports: list[int]) -> Finding:
     finding.incomplete.extend(recorder.lost)
     finding.incomplete.extend(check_left_behind(raw / "planted"))
 
-    system_files = {path for path in after if is_system_place(path)}
     finding.failed.extend(
-        f"left outside its folders: {path}" for path in sorted(after - system_files)
+        f"left outside its folders: {path}"
+        for path in sorted(after)
+        if not is_allowed_outside(path, system)
     )
-    system_files |= {
-        path
-        for path in start.writes
-        if is_system_place(path)
-        and not path.startswith(("/dev/", "/proc/", "\\Device"))
-    }
+    # On Linux each thread has a number of its own.
     processes = len({pid for pid, _ in start.programs})
-    print(f"Processes: {processes}. Files written: {len(start.writes)}.")
-    for path in sorted(system_files):
-        print(f"Recorded by the system: {shown(path)}")
+    print(f"Processes and threads: {processes}. Requests: {len(start.requests)}.")
+    for line in inventory(start, after, system):
+        print(shown(line, system))
     return finding
 
 
@@ -793,9 +993,9 @@ def main(app: Path) -> int:
             traceback.print_exc()
             finding = Finding([], [f"the recording broke off: {error!r}"])
     for reason in finding.failed:
-        print(f"FAILED: {shown(reason)}")
+        print(f"FAILED: {shown(reason, system)}")
     for reason in finding.incomplete:
-        print(f"INCOMPLETE: {shown(reason)}")
+        print(f"INCOMPLETE: {shown(reason, system)}")
     if finding.failed:
         return 1
     if finding.incomplete:

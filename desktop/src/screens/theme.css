@@ -38,7 +38,7 @@ ul, ol { list-style: none; }
 [data-platform="darwin"] .top { padding-left: 92px; background: transparent; }
 
 button { font: inherit; font-weight: 600; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--control); background: var(--panel); color: var(--ink); cursor: pointer; }
-button.primary, button[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.primary, button[aria-current="page"], button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button[disabled] { opacity: .5; cursor: default; }
 
 main { min-height: 100vh; padding: 24px 20px 56px; background: var(--bg); }

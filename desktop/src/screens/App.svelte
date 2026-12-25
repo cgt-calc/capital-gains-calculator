@@ -15,6 +15,11 @@
   let saved = $state("");
   let running = $state(false);
   let motion = $state<Motion>();
+  // This start's reading, until there is an answer for each file.
+  const unanswered = $derived.by(() => {
+    const reading = checks?.reading;
+    return Object.keys(reading?.files ?? {}).some((place) => !reading?.asked[place]) ? reading : undefined;
+  });
 
   const failed = (reason: Error) => (error = reason.message);
   const loadChecks = () => desktop.checks().then((state) => (checks = state), failed);
@@ -89,19 +94,21 @@
 </header>
 <main>
   {#if error}<p class="alert" role="alert">{error}</p>{/if}
-  {#if checks?.reading && !checks.reading.asked && !running}
+  {#if unanswered && !running}
     <div class="alert" role="group" aria-label="Remembered files">
-      {#each Object.entries(checks.reading.files) as [place, outcome]}
-        <p><b>{place}</b>: {outcome === "read" ? "read" : `not read (${outcome})`}</p>
+      <p>Did the system ask you first, before the app read each file?</p>
+      {#each Object.entries(unanswered.files) as [place, outcome]}
+        <div class="row" role="group" aria-label={place}>
+          <span><b>{place}</b>: {outcome === "read" ? "read" : `not read (${outcome})`}</span>
+          {#each ["yes", "no"] as value}
+            <button
+              aria-pressed={unanswered.asked[place] === value}
+              onclick={async () => (checks = await desktop.answer("asked", value, place))}
+              >{value === "yes" ? "Yes" : "No"}</button
+            >
+          {/each}
+        </div>
       {/each}
-      <div class="row">
-        <span>Did the system ask you first, before the app read them?</span>
-        {#each ["yes", "no"] as value}
-          <button onclick={async () => (checks = await desktop.answer("asked", value))}
-            >{value === "yes" ? "Yes" : "No"}</button
-          >
-        {/each}
-      </div>
     </div>
   {/if}
 

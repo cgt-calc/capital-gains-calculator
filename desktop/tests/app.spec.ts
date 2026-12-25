@@ -1,5 +1,6 @@
 // The packaged app as a user gets it, driven through its own window. APP says where it is installed.
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -18,6 +19,7 @@ import {
   test as base,
 } from "@playwright/test";
 import { productName, version } from "../package.json";
+import * as checks from "../src/shell/checks";
 
 const program = join(
   process.env.APP ?? "APP is not set",
@@ -25,17 +27,60 @@ const program = join(
     process.platform as string
   ] ?? "start.sh",
 );
-// Playwright turns Chromium's sandbox off unless told not to.
-const open = () => _electron.launch({ executablePath: program, chromiumSandbox: true });
 
-const test = base.extend<{ app: ElectronApplication; page: Page; folder: string }>({
-  app: async ({}, use) => {
-    const app = await open();
-    await use(app);
-    await app.close();
+/** Gives the test a new folder, and removes it once the app has let go of it. */
+async function ownFolder(use: (folder: string) => Promise<void>) {
+  const folder = mkdtempSync(join(tmpdir(), "cgt-calc-test-"));
+  await use(folder);
+  rmSync(folder, { recursive: true, maxRetries: 10, retryDelay: 200 });
+}
+
+interface Fixtures {
+  folder: string;
+  // Where the app keeps its files. macOS has no safe way to move them, so there it is unused and
+  // playwright.config.ts protects a copy already in use.
+  home: string;
+  // Makes a file, never in place of another, and removes it at the end.
+  make: (path: string) => void;
+  open: () => Promise<ElectronApplication>;
+  app: ElectronApplication;
+  page: Page;
+}
+
+const test = base.extend<Fixtures>({
+  folder: async ({}, use) => ownFolder(use),
+  home: async ({}, use) => ownFolder(use),
+  make: async ({}, use) => {
+    const made: string[] = [];
+    await use((path) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, "made up", { flag: "wx" });
+      made.push(path);
+    });
+    for (const path of made) rmSync(path, { force: true });
   },
+  open: async ({ home }, use) => {
+    const own: Record<string, string> =
+      process.platform === "win32"
+        ? { LOCALAPPDATA: home }
+        : process.platform === "linux"
+          ? { HOME: home, XDG_CONFIG_HOME: join(home, ".config") }
+          : {};
+    const opened: ElectronApplication[] = [];
+    await use(async () => {
+      const app = await _electron.launch({
+        executablePath: program,
+        // Playwright turns Chromium's sandbox off unless told not to.
+        chromiumSandbox: true,
+        env: { ...(process.env as Record<string, string>), ...own },
+      });
+      opened.push(app);
+      return app;
+    });
+    for (const app of opened) await app.close();
+  },
+  app: async ({ open }, use) => use(await open()),
   page: async ({ app }, use) => use(await app.firstWindow()),
-  folder: async ({}, use) => use(mkdtempSync(join(tmpdir(), "cgt-calc-test-"))),
 });
 
 /** Stands in for the user at the save windows: gives these answers in turn, and "" cancels. */
@@ -133,7 +178,24 @@ test("a save after the core has stopped says so", async ({ app, page, folder }) 
   await expect(page.getByRole("alert")).toContainText("The calculation stopped unexpectedly.");
 });
 
-test("the checks run by themselves",async ({ app, page, folder }) => {
+test("only a start with a time counts towards a pass", ({ folder }) => {
+  const file = join(folder, "checks.json");
+  const judged = (...times: (number | null)[]) => {
+    const starts = times.map((time) => ({ kind: "warm" as const, build: version, screen: time, core: time }));
+    checks.saveJson(file, { ...checks.loadResults(join(folder, "none")), starts });
+    return checks.summary(checks.loadResults(file), "").find((line) => line.includes("warm"));
+  };
+  // The limit for a warm start's screen is 500 ms.
+  const slowest = "(slowest screen 500 ms, slowest core 500 ms";
+  expect(judged(400, 400, 500, 400, 400)).toBe(`Start-up, warm: 5 of 5, pass ${slowest})`);
+  expect(judged(400, 400, 500, 400, null)).toBe(
+    `Start-up, warm: 4 of 5, incomplete ${slowest}, 1 without a time)`,
+  );
+  expect(judged(null, null, null, null, null)).toContain("0 of 5, incomplete");
+  expect(judged(501, null)).toContain("1 of 5, missed");
+});
+
+test("the checks run by themselves", async ({ app, page, folder }) => {
   test.setTimeout(90_000);
   const pictures = [join(folder, "source.png"), join(folder, "system.png")];
   await answerSaving(app, [...pictures]);
@@ -162,6 +224,9 @@ test("the checks run by themselves",async ({ app, page, folder }) => {
 
 test("remembered files are read at each start, and the results do not say where they are", async ({
   folder,
+  home,
+  make,
+  open,
 }) => {
   test.setTimeout(120_000);
   let app = await open();
@@ -182,12 +247,12 @@ test("remembered files are read at each start, and the results do not say where 
     ({ app }, places) => places.map((place) => app.getPath(place)),
     places,
   );
-  const files = [folder, ...homes].map((home) => join(home, "cgt-calc-private-name.csv"));
-  const names = ["Other file", "Downloads file", "Documents file"].slice(0, files.length);
-  for (const file of files) {
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, "made up");
-  }
+  const secretName = `cgt-calc-private-${randomUUID()}`;
+  const files = [folder, ...homes].map((place) => join(place, `${secretName}.csv`));
+  // The system may ask about one place and not about another.
+  const answers = { "Other file": "no", "Downloads file": "yes", "Documents file": "no" };
+  const asked = Object.entries(answers).slice(0, files.length);
+  files.forEach(make);
   await app.evaluate(({ dialog }, answers) => {
     dialog.showOpenDialog = (async () => ({
       canceled: false,
@@ -203,16 +268,20 @@ test("remembered files are read at each start, and the results do not say where 
   const newer = process.env.NEWER;
   for (const build of newer ? [version, "0.0.2"] : [version]) {
     await reopen();
-    const outcome = page.getByRole("group", { name: "Remembered files" });
-    for (const name of names) await expect(outcome).toContainText(`${name}: read`);
-    await show("No");
-    await expect(outcome).toBeHidden();
-    const { results } = await page.evaluate(() => window.desktop.checks());
+    for (const [name, answer] of asked) {
+      const file = page.getByRole("group", { name });
+      await expect(file).toContainText(`${name}: read`);
+      await file.getByRole("button", { name: answer }).click();
+    }
+    await expect(page.getByRole("group", { name: "Remembered files" })).toBeHidden();
+    const { results, lines } = await page.evaluate(() => window.desktop.checks());
     expect(results.readings.at(-1)).toEqual({
       build,
-      files: Object.fromEntries(names.map((name) => [name, "read"])),
-      asked: "no",
+      files: Object.fromEntries(asked.map(([name]) => [name, "read"])),
+      asked: Object.fromEntries(asked),
     });
+    const told = asked.map(([name, answer]) => `${name} read, system asked: ${answer}`);
+    expect(lines.filter((line) => line.startsWith("Files, start")).at(-1)).toContain(told.join("; "));
     if (newer && build === version) {
       await app.close();
       execFileSync(resolve(newer), ["/S"]);
@@ -237,10 +306,8 @@ test("remembered files are read at each start, and the results do not say where 
   await expect(page.getByText("Copied")).toBeVisible();
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied).toBe(lines.join("\n"));
-  for (const secret of [homedir(), userInfo().username, "cgt-calc-private-name", "25,170.57"]) {
+  for (const secret of [homedir(), home, folder, userInfo().username, secretName, "25,170.57"]) {
     // As JSON writes it, which doubles the backslashes of Windows.
     expect(text + JSON.stringify(copied)).not.toContain(JSON.stringify(secret).slice(1, -1));
   }
-  await app.close();
-  for (const file of files.slice(1)) rmSync(file);
 });

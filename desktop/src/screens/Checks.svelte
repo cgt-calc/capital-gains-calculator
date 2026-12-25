@@ -49,8 +49,9 @@
 <section class="step">
   <h2>By itself</h2>
   <p class="body">
-    Saves two pictures of the example, plays the motion sample six times, then closes and opens the
-    app five times. Leave the computer alone until the app stays open.
+    Asks twice where to save a picture of the example: choose a folder and confirm both. Then leave
+    the computer alone. The app plays the motion sample six times, then closes and opens five times.
+    It is finished when it stays open.
   </p>
   <div class="row"><button class="primary" disabled={running} onclick={runChecks}>Run checks</button></div>
 </section>

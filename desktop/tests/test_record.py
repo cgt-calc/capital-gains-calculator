@@ -3,10 +3,15 @@
 
 from __future__ import annotations
 
+import contextlib
+import ctypes
+import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -14,10 +19,20 @@ from unittest import mock
 
 import record
 
+if sys.platform == "win32":
+    import _winapi
+
 HOME = Path("/home/someone")
 APP = Path("/apps/test build")
+RECORDS = HOME / "Library" / "Saved Application State" / f"{record.BUNDLE}.savedState"
 SYSTEM = record.System(
-    record.Recorder, HOME / "data", HOME / "cache" / "app", "start", "resources", []
+    record.Recorder,
+    HOME / "data",
+    HOME / "cache" / "app",
+    "start",
+    "resources",
+    [],
+    (RECORDS,),
 )
 FIRST, CORE, HELPER = 10, 11, 12
 SAID = json.dumps({"pid": FIRST, "figures": record.FIGURES})
@@ -48,17 +63,59 @@ class JudgeTest(unittest.TestCase):
         ]
         assert judge([*STARTS, *writes, *ENDS]) == ([], [])
 
-    def test_a_write_elsewhere_or_a_request_fails(self) -> None:
-        """A folder whose name only begins like the app's own is somewhere else."""
-        beside = str(HOME / "cache" / "app2")
+    def test_a_write_elsewhere_or_a_request_fails_and_names_the_program(self) -> None:
+        """A name that only begins like an allowed one is somewhere else."""
+        places = [
+            str(HOME / "cache" / "app2"),
+            f"/Users/someone/Downloads/{record.BUNDLE}-extra.csv",
+            f"{RECORDS}-extra",
+            "/dev/shm/figures",  # noqa: S108 - shared memory holds files too
+            r"\Device\Mup\server\share\figures",
+            r"\Device\HarddiskVolume9\figures",
+            "",
+        ]
         events = [
-            record.Event("write", HELPER, beside),
             record.Event("connect", CORE, "192.0.2.1:443"),
+            *(record.Event("write", HELPER, place) for place in places),
         ]
-        assert judge([*STARTS, *events, *ENDS]).failed == [
-            "contacted 192.0.2.1:443",
-            f"wrote outside its folders: {beside}",
+        finding = judge([*STARTS, *events, *ENDS])
+        assert finding.failed == [
+            f"contacted 192.0.2.1:443 (by {CORE_NAME})",
+            *(
+                f"wrote outside its folders: {place} (by start)"
+                for place in sorted(places)
+            ),
         ]
+        assert finding.incomplete == []
+
+    def test_all_writes_are_listed_with_what_is_allowed_outside(self) -> None:
+        """The list tells the app's own writes from what another program left for it."""
+        own, left = str(HOME / "data" / "own"), str(RECORDS / "left")
+        writes = {
+            own: CORE,
+            str(RECORDS / "state"): HELPER,
+            "/dev/null": CORE,
+            r"\Device\NamedPipe\one": HELPER,
+            "/elsewhere": HELPER,
+        }
+        events = [record.Event("write", pid, path) for path, pid in writes.items()]
+        start = record.follow([*STARTS, *events, *ENDS], FIRST, str(APP / "start"))
+        assert record.judge(start, SYSTEM, APP, FIRST, SAID).failed == [
+            "wrote outside its folders: /elsewhere (by start)"
+        ]
+        assert set(record.inventory(start, [left], SYSTEM)) == {
+            f"Wrote: {own} (by {CORE_NAME})",
+            f"Allowed outside: {RECORDS / 'state'} (by start)",
+            f"Allowed outside: {left} (by another program)",
+            f"Allowed outside: /dev/null (by {CORE_NAME})",
+            r"Allowed outside: \Device\NamedPipe\one (by start)",
+        }
+
+    def test_a_write_to_something_unknown_is_incomplete(self) -> None:
+        """It proves neither a write outside the folders nor that there was none."""
+        what = f"{record.UNSEEN}: 0x10"
+        finding = judge([*STARTS, record.Event("write", CORE, what), *ENDS])
+        assert finding == ([], [f"wrote {what} (by {CORE_NAME})"])
 
     def test_a_missing_part_is_incomplete(self) -> None:
         """Each part that proves the recording whole is missed when it is left out."""
@@ -85,9 +142,102 @@ class JudgeTest(unittest.TestCase):
         assert judge([*STARTS, *ENDS, *other]) == ([], [])
 
 
+class LeftBehindTest(unittest.TestCase):
+    """What is found after a start."""
+
+    def test_each_kind_of_planted_file_is_found(self) -> None:
+        """The recorder checks the same thing in each run."""
+        with tempfile.TemporaryDirectory() as folder:
+            assert record.check_left_behind(Path(folder) / "planted") == []
+
+    def test_a_folder_that_links_to_its_own_place_is_not_entered(self) -> None:
+        """Windows has such links, and other systems have one of another kind."""
+        with tempfile.TemporaryDirectory() as folder:
+            place = Path(folder).resolve()
+            app = place / "cgt-calc test build"
+            (app / "Cache").mkdir(parents=True)
+            stray = place / "other" / "cgt-calc.log"
+            stray.parent.mkdir()
+            stray.touch()
+            link = place / "Application Data"
+            if sys.platform == "win32":
+                _winapi.CreateJunction(str(place), str(link))
+            else:
+                link.symlink_to(place)
+            system = SYSTEM._replace(data=app, cache=app / "Cache", shared=[place])
+            assert record.named_files(system) == {str(stray)}
+
+
+class RecordTest(unittest.TestCase):
+    """The whole recording."""
+
+    def test_a_recording_that_breaks_off_is_still_closed(self) -> None:
+        """Whatever it started would otherwise go on recording the machine."""
+        recorder = mock.Mock()
+        recorder.start.side_effect = TimeoutError
+        system = SYSTEM._replace(recorder=mock.Mock(return_value=recorder))
+        with (
+            mock.patch.object(record, "make_control"),
+            self.assertRaises(TimeoutError),  # noqa: PT027 - no pytest here
+        ):
+            record.record(APP, system, Path("raw"), [])
+        recorder.close.assert_called_once_with()
+
+
 @unittest.skipIf(os.name == "nt", "a script cannot be started as a program there")
 class RunTest(unittest.TestCase):
-    """How a start is run."""
+    """How a start is run, and how the recording ends."""
+
+    def test_tools_that_never_record_are_ended(self) -> None:
+        """Both tools run here but show nothing, and the reason tells how they are."""
+        with tempfile.TemporaryDirectory() as folder:
+            tools = Path(folder) / "tools"
+            tools.mkdir()
+            for name, does in {
+                "sudo": 'exec "$@"',
+                "eslogger": "exec sleep 60",
+                "tcpdump": "echo no such interface >&2; exit 3",
+            }.items():
+                (tools / name).write_text(f"#!/bin/sh\n{does}\n")
+                (tools / name).chmod(0o755)
+            recorder = record.Eslogger(Path(folder))
+            with (
+                mock.patch.dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}"),
+                mock.patch.object(record, "SECONDS_TO_BE_READY", 0.5),
+            ):
+                with self.assertRaises(TimeoutError) as raised:  # noqa: PT027 - no pytest here
+                    recorder.start()
+                recorder.close()
+            assert "tcpdump: exit status 3" in str(raised.exception)
+            assert "no such interface" in str(raised.exception)
+            assert recorder.tools["eslogger"].returncode == -signal.SIGKILL
+
+    def test_one_tool_that_cannot_be_ended_does_not_keep_the_other(self) -> None:
+        """Both are tried, and the reason why the recording broke off is not replaced."""
+        recorder = record.Eslogger(Path("raw"))
+        first, second = (mock.Mock(**{"poll.return_value": None}) for _ in range(2))
+        recorder.tools = {"eslogger": first, "tcpdump": second}
+        said = io.StringIO()
+        with (
+            mock.patch.object(
+                record, "call", side_effect=[OSError("not allowed"), None]
+            ),
+            contextlib.redirect_stderr(said),
+        ):
+            recorder.close()
+        assert said.getvalue() == "eslogger may still be running: not allowed\n"
+        second.wait.assert_called_once()
+
+    def test_what_the_app_says_is_kept_apart_and_shown(self) -> None:
+        """Its messages go to a pipe made during the recording, not to our own."""
+        with tempfile.TemporaryDirectory() as folder:
+            app = Path(folder) / "app"
+            app.write_text("#!/bin/sh\necho figures\necho a message >&2\n")
+            app.chmod(0o755)
+            messages = io.StringIO()
+            with contextlib.redirect_stderr(messages):
+                _, said = record.Recorder(Path(folder)).run(app, {})
+        assert (said, messages.getvalue().strip()) == ("figures\n", "a message")
 
     def test_an_app_that_hangs_is_stopped(self) -> None:
         """The time limit ends the wait, and does not only note that it has passed."""
@@ -106,17 +256,17 @@ class RunTest(unittest.TestCase):
 
 
 STRACE = """\
-10 execve("/apps/start", ["/apps/start"], 0x7ffd /* 9 vars */) = 0
-10 clone(child_stack=NULL, flags=CLONE_CHILD_SETTID|SIGCHLD) = 11
-11 openat(AT_FDCWD</home>, "read only", O_RDONLY|O_CLOEXEC) = 3</home/read only>
-11 openat(AT_FDCWD</home>, "there already", O_WRONLY|O_CLOEXEC <unfinished ...>
-10 openat(AT_FDCWD</home>, "refused", O_RDWR|O_CREAT, 0666) = -1 EACCES (Permission denied)
-11 <... openat resumed>)           = 4</home/there already>
-11 rename("/home/before", "/home/after") = 0
-11 connect(5<TCP:[1]>, {sa_family=AF_INET, sin_port=htons(443), \
+10<strace> execve("/apps/start", ["/apps/start"], 0x7ffd /* 9 vars */) = 0
+10<start> clone(child_stack=NULL, flags=CLONE_CHILD_SETTID|SIGCHLD) = 11<start>
+11<a thread> openat(AT_FDCWD</home>, "read only", O_RDONLY|O_CLOEXEC) = 3</home/read only>
+11<a thread> openat(AT_FDCWD</home>, "there already", O_WRONLY|O_CLOEXEC <unfinished ...>
+10<start> openat(AT_FDCWD</home>, "refused", O_RDWR|O_CREAT, 0666) = -1 EACCES (Permission denied)
+11<a thread> <... openat resumed>)           = 4</home/there already>
+11<a thread> rename("/home/before", "/home/after") = 0
+11<a thread> connect(5<TCP:[1]>, {sa_family=AF_INET, sin_port=htons(443), \
 sin_addr=inet_addr("192.0.2.1")}, 16) = -1 EINPROGRESS (Operation now in progress)
-11 +++ killed by SIGTERM +++
-10 +++ exited with 0 +++
+11<a thread> +++ killed by SIGTERM +++
+10<start> +++ exited with 0 +++
 """
 
 
@@ -134,13 +284,143 @@ class StraceTest(unittest.TestCase):
             (kind, pid, what.replace(os.sep, "/")) for kind, pid, what, _ in events
         ] == [
             ("exec", 10, "/apps/start"),
-            ("start", 11, ""),
+            ("start", 11, "a thread"),
             ("write", 11, "/home/there already"),
             ("write", 11, "/home/before"),
             ("write", 11, "/home/after"),
             ("connect", 11, "192.0.2.1:443"),
             ("end", 11, ""),
             ("end", 10, ""),
+        ]
+
+
+def traced(provider: str, number: int, pid: int = 0, **values: str) -> str:
+    """Write one event the way Windows does."""
+    data = "".join(f'<Data Name="{name}">{one}</Data>' for name, one in values.items())
+    return (
+        f'<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System>'
+        f'<Provider Name="Microsoft-Windows-{provider}"/><EventID>{number}</EventID>'
+        f'<Execution ProcessID="{pid}"/></System><EventData>{data}</EventData></Event>'
+    )
+
+
+class EventTracingTest(unittest.TestCase):
+    """What the Windows recorder reads out of a recording."""
+
+    DISK, PIPE = r"\Device\HarddiskVolume3", r"\Device\NamedPipe\one"
+
+    def read(self, *events: str) -> list[tuple[str, int, str]]:
+        """Read these events, on a machine with one disk."""
+
+        def name_of(drive: str, buffer: ctypes.Array[ctypes.c_wchar], _: int) -> int:
+            buffer.value = self.DISK if drive == "C:" else ""
+            return drive == "C:"
+
+        told = traced("Kernel-EventTracing", 0, EventsLost="0")
+        system = mock.Mock()
+        system.kernel32.QueryDosDeviceW.side_effect = name_of
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.object(record, "call"),
+            mock.patch.object(ctypes, "windll", system, create=True),
+        ):
+            text = f"<Events>{told}{''.join(events)}</Events>"
+            (Path(folder) / "all.xml").write_text(text, encoding="utf-8")
+            recorder = record.EventTracing(Path(folder))
+            found, _ = recorder.stop()
+        assert recorder.lost == []
+        return [(kind, pid, what) for kind, pid, what, _ in found]
+
+    def test_a_write_has_the_name_of_what_is_open(self) -> None:
+        """The system gives a closed file's number to the next file."""
+
+        def opened(file: str, path: str) -> str:
+            # 0x01 in the upper byte: only open what is there already.
+            options = "0x1000020"
+            return traced(
+                "Kernel-File",
+                12,
+                7,
+                Irp="0x1",
+                FileObject=file,
+                CreateOptions=options,
+                FileName=path,
+            )
+
+        def done(status: str) -> str:
+            return traced("Kernel-File", 24, 7, Irp="0x1", Status=status)
+
+        def wrote(file: str, key: str) -> str:
+            return traced("Kernel-File", 16, 7, FileObject=file, FileKey=key)
+
+        assert self.read(
+            opened("0xA0", rf"{self.DISK}\apps\file"),
+            done("0x0"),
+            wrote("0xA0", "0x10"),
+            traced("Kernel-File", 14, 7, FileObject="0xA0", FileKey="0x10"),
+            wrote("0xA0", "0x20"),
+            # The end that made the pipe comes before the one that opened it.
+            wrote("0xB0", "0x31"),
+            opened("0xC0", self.PIPE),
+            wrote("0xC0", "0x30"),
+            wrote("0xB0", "0x41"),
+            # Not found, and a link to another place: neither is ever closed.
+            opened("0xD0", rf"{self.DISK}\apps\missing"),
+            done("0xC0000034"),
+            wrote("0xD0", "0x50"),
+            opened("0xD0", rf"{self.DISK}\apps\link"),
+            done("0x104"),
+            wrote("0xD0", "0x60"),
+        ) == [
+            ("write", 7, r"C:\apps\file"),
+            ("write", 7, f"{record.UNSEEN}: 0x20"),
+            ("write", 7, self.PIPE),
+            ("write", 7, self.PIPE),
+            ("write", 7, f"{record.UNSEEN}: 0x41"),
+            ("write", 7, f"{record.UNSEEN}: 0x50"),
+            ("write", 7, f"{record.UNSEEN}: 0x60"),
+        ]
+
+    def test_a_refused_connection_has_its_program_and_address(self) -> None:
+        """Another process may ask for a program, so the socket's maker counts.
+
+        An address is its kind (2 or 23, low byte first), the port (443 is 0x01BB) and
+        the address, which has four more bytes before it in the newer kind.
+        """
+        newer = "170001BB00000000" + "20010DB8" + "00" * 11 + "01" + "00000000"
+        assert self.read(
+            traced("Winsock-AFD", 1000, 4, Endpoint="0xE0", ProcessId="7"),
+            *(
+                traced("Winsock-AFD", number, 4, Endpoint="0xE0", **address)
+                for number, address in {
+                    1021: {
+                        "AddressLen": "16",
+                        "Address": "020001BBC0000201" + "00" * 8,
+                    },
+                    1007: {"AddressLen": "28", "Address": f"0x{newer}"},
+                    1018: {"AddressLen": "2", "Address": "0100"},
+                    1013: {"AddressLen": "0", "Address": ""},
+                }.items()
+            ),
+            *(
+                traced(
+                    "Winsock-AFD",
+                    1021,
+                    7,
+                    Endpoint="0xE1",
+                    AddressLen="28",
+                    Address=text,
+                )
+                for text in ("192.0.2.2:443", "[2001:db8::2]:443")
+            ),
+            traced("DNS-Client", 3006, 7, QueryName="wpad"),
+        ) == [
+            ("connect", 7, "192.0.2.1:443"),
+            ("connect", 7, "2001:db8::1:443"),
+            ("connect", 7, "an address written as '0100'"),
+            ("connect", 7, "192.0.2.2:443"),
+            ("connect", 7, "2001:db8::2:443"),
+            ("connect", 7, "name wpad"),
         ]
 
 

@@ -55,9 +55,10 @@ npm run check
 APP=/path/to/the/app npm test
 ```
 
-The tests use the app's real folders. On Linux and Windows they also put a made-up file named
-`cgt-calc-private-name.csv` in your Downloads folder, and on Windows in Documents too. A test that
-passes removes it again.
+On Linux and Windows each test gives the app new folders of its own, so an app you already use keeps
+its data. macOS offers no safe way to do that. The tests use the app's real folders there, and
+refuse to start if it has kept data already. On Windows the tests also put a made-up file with a
+new, unique name in your Downloads and Documents folders, and remove it at the end.
 
 `tests/record.py` checks that the app writes only to its own two folders and contacts nothing. The
 operating system records the app's first start, with every process it creates. The same recording
@@ -69,8 +70,12 @@ meant for the GitHub workflow in `.github/workflows/desktop.yml`:
 python tests/record.py /path/to/the/app
 ```
 
-It ends with `PASSED`, or lists each reason under `FAILED` or `INCOMPLETE`. Incomplete means that
-the recording does not prove anything either way.
+It lists every file the app wrote and which program wrote it. It ends with `PASSED`, or lists each
+reason under `FAILED` or `INCOMPLETE`. Incomplete means that the recording does not prove anything
+either way.
+
+The recording covers the start only: the app closes itself once the figures are shown. What a window
+left open does later is not recorded.
 
 ## What it keeps
 

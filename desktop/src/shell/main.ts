@@ -47,6 +47,8 @@ if (process.platform === "linux") {
 }
 app.setPath("userData", join(cache, "window"));
 app.setPath("sessionData", join(cache, "window"));
+// Chromium would otherwise ask the local network for a proxy, which Windows tells it to do.
+app.commandLine.appendSwitch("no-proxy-server");
 
 const resultsFile = join(data, "checks.json");
 const filesFile = join(data, "files.json");
@@ -95,7 +97,10 @@ function coreStopped(): void {
 core.on("error", coreStopped).on("exit", coreStopped);
 core.stdin.on("error", coreStopped);
 
-const sinceCreation = (at: number): number => Math.round(at - (process.getCreationTime() ?? NaN));
+function sinceCreation(at: number): number | null {
+  const created = process.getCreationTime();
+  return created === null ? null : Math.round(at - created);
+}
 const coreReady = ask("hello").then(() => sinceCreation(Date.now()));
 
 let window: BrowserWindow;
@@ -172,15 +177,17 @@ async function addFile(): Promise<Checks> {
   return filePaths[0] ? remember(filePaths[0]) : state();
 }
 
-function answer(kind: Answer, value: string, item?: number): Checks {
-  if (item !== undefined && item in checks.HAND_LIST) {
+function answer(kind: Answer, value: string, item?: number | string): Checks {
+  const yesOrNo = value === "yes" || value === "no";
+  if (typeof item === "string") {
+    if (kind === "asked" && yesOrNo && reading && Object.hasOwn(reading.files, item)) reading.asked[item] = value;
+  } else if (item !== undefined && item in checks.HAND_LIST) {
     const entry = (results.hand[item] ??= { answer: "", note: "" });
     if (kind === "hand" && (value === "works" || value === "does not")) entry.answer = value;
     if (kind === "note") entry.note = value.slice(0, checks.NOTE_LIMIT);
   }
   if (kind === "words") results.words = value.slice(0, checks.WORDS_LIMIT);
   if (kind === "verdict" && (value === "go on" || value === "change")) results.verdict = value;
-  if (kind === "asked" && reading && (value === "yes" || value === "no")) reading.asked = value;
   save();
   return state();
 }
@@ -244,7 +251,7 @@ async function afterStart(painted: number): Promise<void> {
     return;
   }
   if (remembered.files.length) {
-    reading = { build: app.getVersion(), files: {}, asked: "" };
+    reading = { build: app.getVersion(), files: {}, asked: {} };
     for (const { place, path } of remembered.files) {
       reading.files[place] = (await ask<{ outcome: string }>("read", { path })).outcome;
     }

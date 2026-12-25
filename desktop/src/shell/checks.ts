@@ -6,12 +6,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { build, productName } from "../../package.json";
 
-// Milliseconds from the creation of the app's first process.
+// Milliseconds from the creation of the app's first process, or null when the system does not tell
+// when that was.
 export interface Start {
   kind: "warm" | "cold";
   build: string;
-  screen: number;
-  core: number;
+  screen: number | null;
+  core: number | null;
 }
 
 // One play of the motion sample. `hz` is 0 when the system does not tell the screen's rate.
@@ -22,11 +23,12 @@ export interface Run {
   gaps: number[];
 }
 
-// What happened to the remembered files at one start.
+// What happened to the remembered files at one start, and whether the system asked the user before
+// each was read. Both are keyed by the file's place.
 export interface Reading {
   build: string;
   files: Record<string, string>;
-  asked: "" | "yes" | "no";
+  asked: Record<string, "yes" | "no">;
 }
 
 export interface Results {
@@ -92,11 +94,13 @@ export function judgeRun(run: Run): string {
 
 function judgeStarts(starts: Start[], kind: Start["kind"], screen: number, core: number): string {
   const these = starts.filter((start) => start.kind === kind);
-  const slowest = (part: "screen" | "core") => Math.max(0, ...these.map((start) => start[part]));
+  const timed = these.flatMap(({ screen, core }) => (screen === null || core === null ? [] : [{ screen, core }]));
+  const slowest = (part: "screen" | "core") => Math.max(0, ...timed.map((start) => start[part]));
+  const untimed = these.length - timed.length;
   const figures = `slowest screen ${slowest("screen")} ms, slowest core ${slowest("core")} ms`;
   const missed = slowest("screen") > screen || slowest("core") > core;
-  const verdict = missed ? "missed" : these.length < 5 ? "incomplete" : "pass";
-  return `Start-up, ${kind}: ${these.length} of 5, ${verdict} (${figures})`;
+  const verdict = missed ? "missed" : timed.length < 5 ? "incomplete" : "pass";
+  return `Start-up, ${kind}: ${timed.length} of 5, ${verdict} (${figures}${untimed ? `, ${untimed} without a time` : ""})`;
 }
 
 /** The lines the Checks screen shows and "Copy summary" copies. */
@@ -107,8 +111,10 @@ export function summary(results: Results, machine: string): string[] {
     judgeStarts(results.starts, "warm", 500, Infinity),
     ...results.animation.map((run, at) => `Animation ${at + 1}, core ${run.core}: ${judgeRun(run)}`),
     ...results.readings.map(({ build, files, asked }, at) => {
-      const outcomes = Object.entries(files).map(([place, outcome]) => `${place} ${outcome}`);
-      return `Files, start ${at + 1}, build ${build}: ${outcomes.join(", ")}; system asked: ${asked || "no answer"}`;
+      const outcomes = Object.entries(files).map(
+        ([place, outcome]) => `${place} ${outcome}, system asked: ${asked[place] ?? "no answer"}`,
+      );
+      return `Files, start ${at + 1}, build ${build}: ${outcomes.join("; ")}`;
     }),
     ...HAND_LIST.map((item, at) => {
       const { answer, note } = results.hand[at] ?? { answer: "", note: "" };
