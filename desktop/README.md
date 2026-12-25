@@ -72,7 +72,9 @@ python tests/record.py /path/to/the/app
 
 It lists every file the app wrote and which program wrote it. It ends with `PASSED`, or lists each
 reason under `FAILED` or `INCOMPLETE`. Incomplete means that the recording does not prove anything
-either way.
+either way. What the system itself keeps is listed as `Allowed outside`: the files that macOS keeps
+for the app, named below, and on Windows the disk's own table of files and its journal, which
+Windows writes whenever any program changes a file.
 
 The recording covers the start only: the app closes itself once the figures are shown. What a window
 left open does later is not recorded.

@@ -11,13 +11,18 @@ import os
 from pathlib import Path
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import time
+from typing import TYPE_CHECKING
 import unittest
 from unittest import mock
 
 import record
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 if sys.platform == "win32":
     import _winapi
@@ -116,6 +121,25 @@ class JudgeTest(unittest.TestCase):
         what = f"{record.UNSEEN}: 0x10"
         finding = judge([*STARTS, record.Event("write", CORE, what), *ENDS])
         assert finding == ([], [f"wrote {what} (by {CORE_NAME})"])
+
+    def test_a_write_to_one_of_two_files_passes_only_if_both_are_inside(self) -> None:
+        """Otherwise nobody knows which one it was, so it is no failure either."""
+        inside, also = str(HOME / "data" / "a"), str(HOME / "cache" / "app" / "b")
+        both = f"{inside}{record.OR}{also}"
+        events = [*STARTS, record.Event("write", CORE, both), *ENDS]
+        assert judge(events) == ([], [])
+        [line] = record.inventory(
+            record.follow(events, FIRST, str(APP / "start")), [], SYSTEM
+        )
+        names = f"{Path('data') / 'a'} or {Path('cache') / 'b'}"
+        assert record.shown(line, SYSTEM) == f"Wrote: {names} (by {CORE_NAME})"
+
+        elsewhere, pipe = "/elsewhere", r"\Device\NamedPipe\one"
+        for names in ((inside, elsewhere), (elsewhere, inside), (pipe, elsewhere)):
+            with self.subTest(names):
+                what = record.OR.join(names)
+                finding = judge([*STARTS, record.Event("write", CORE, what), *ENDS])
+                assert finding == ([], [f"wrote {what} (by {CORE_NAME})"])
 
     def test_a_missing_part_is_incomplete(self) -> None:
         """Each part that proves the recording whole is missed when it is left out."""
@@ -304,7 +328,7 @@ class RunTest(unittest.TestCase):
             began = time.monotonic()
             with (
                 mock.patch.object(record, "SECONDS_FOR_A_START", 0.5),
-                self.assertRaises(TimeoutError),  # noqa: PT027 - no pytest here
+                self.assertRaises(subprocess.TimeoutExpired),  # noqa: PT027 - no pytest here
             ):
                 record.Recorder(Path(folder)).run(app, {})
         assert time.monotonic() - began < hang
@@ -359,13 +383,51 @@ def traced(provider: str, number: int, pid: int = 0, **values: str) -> str:
     )
 
 
+def opened(file: str, path: str) -> str:
+    """Write that a program asked to open a file that is there already."""
+    # 0x01 in the upper byte: only open what is there already.
+    asked = {"Irp": "0x1", "FileObject": file, "CreateOptions": "0x1000020"}
+    return traced("Kernel-File", 12, 7, **asked, FileName=path)
+
+
+def done(status: str) -> str:
+    """Write how the last opening ended."""
+    return traced("Kernel-File", 24, 7, Irp="0x1", Status=status)
+
+
+def wrote(file: str, key: str, pid: int = 7) -> str:
+    """Write that a program, or the system in its place, wrote to a file."""
+    return traced("Kernel-File", 16, pid, FileObject=file, FileKey=key)
+
+
+def closed(file: str, key: str) -> str:
+    """Write that nothing uses this opening of the file any more."""
+    return traced("Kernel-File", 14, 7, FileObject=file, FileKey=key)
+
+
+def was_open(key: str, path: str, kind: int = 36) -> str:
+    """Write one event of the older kind, which lists the open files at the end."""
+    return (
+        '<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System>'
+        '<Provider Guid="{9e814aad-3204-11d2-9a82-006008a86939}"/><EventID>0</EventID>'
+        f'<Opcode>{kind}</Opcode><Execution ProcessID="4"/></System><EventData>'
+        f'<Data Name="FileObject">{key}</Data><Data Name="FileName">{path}</Data>'
+        "</EventData></Event>"
+    )
+
+
 class EventTracingTest(unittest.TestCase):
     """What the Windows recorder reads out of a recording."""
 
     DISK, PIPE = r"\Device\HarddiskVolume3", r"\Device\NamedPipe\one"
 
-    def read(self, *events: str) -> list[tuple[str, int, str]]:
-        """Read these events, on a machine with one disk."""
+    def read(
+        self,
+        *events: str,
+        before: tuple[str, ...] = (),
+        call: Callable[..., None] = lambda *_: None,
+    ) -> list[tuple[str, int, str]]:
+        """Read these events and the list from before, on a machine with one disk."""
 
         def name_of(drive: str, buffer: ctypes.Array[ctypes.c_wchar], _: int) -> int:
             buffer.value = self.DISK if drive == "C:" else ""
@@ -376,43 +438,25 @@ class EventTracingTest(unittest.TestCase):
         system.kernel32.QueryDosDeviceW.side_effect = name_of
         with (
             tempfile.TemporaryDirectory() as folder,
-            mock.patch.object(record, "call"),
+            mock.patch.object(record, "call", call),
             mock.patch.object(ctypes, "windll", system, create=True),
         ):
-            text = f"<Events>{told}{''.join(events)}</Events>"
-            (Path(folder) / "all.xml").write_text(text, encoding="utf-8")
+            for name, content in {"open": before, "all": (told, *events)}.items():
+                text = f"<Events>{''.join(content)}</Events>"
+                (Path(folder) / f"{name}.xml").write_text(text, encoding="utf-8")
             recorder = record.EventTracing(Path(folder))
+            recorder.start()
             found, _ = recorder.stop()
         assert recorder.lost == []
         return [(kind, pid, what) for kind, pid, what, _ in found]
 
     def test_a_write_has_the_name_of_what_is_open(self) -> None:
         """The system gives a closed file's number to the next file."""
-
-        def opened(file: str, path: str) -> str:
-            # 0x01 in the upper byte: only open what is there already.
-            options = "0x1000020"
-            return traced(
-                "Kernel-File",
-                12,
-                7,
-                Irp="0x1",
-                FileObject=file,
-                CreateOptions=options,
-                FileName=path,
-            )
-
-        def done(status: str) -> str:
-            return traced("Kernel-File", 24, 7, Irp="0x1", Status=status)
-
-        def wrote(file: str, key: str) -> str:
-            return traced("Kernel-File", 16, 7, FileObject=file, FileKey=key)
-
         found = self.read(
             opened("0xA0", rf"{self.DISK}\apps\file"),
             done("0x0"),
             wrote("0xA0", "0x10"),
-            traced("Kernel-File", 14, 7, FileObject="0xA0", FileKey="0x10"),
+            closed("0xA0", "0x10"),
             wrote("0xA0", "0x20"),
             # The end that made the pipe comes before the one that opened it.
             wrote("0xB0", "0x31"),
@@ -426,10 +470,8 @@ class EventTracingTest(unittest.TestCase):
             opened("0xD0", rf"{self.DISK}\apps\link"),
             done("0x104"),
             wrote("0xD0", "0x60"),
-            # What else was seen of a file is told, but does not name the write.
-            wrote("0xF0", "0x10"),
         )
-        assert [(kind, pid, what.partition(", ")[0]) for kind, pid, what in found] == [
+        assert [(kind, pid, what.partition(" (")[0]) for kind, pid, what in found] == [
             ("write", 7, r"C:\apps\file"),
             ("write", 7, f"{record.UNSEEN}: 0x20"),
             ("write", 7, self.PIPE),
@@ -437,11 +479,93 @@ class EventTracingTest(unittest.TestCase):
             ("write", 7, f"{record.UNSEEN}: 0x41"),
             ("write", 7, f"{record.UNSEEN}: 0x50"),
             ("write", 7, f"{record.UNSEEN}: 0x60"),
-            ("write", 7, f"{record.UNSEEN}: 0x10"),
         ]
-        _, _, last = found[-1]
-        assert "first {'FileObject': '0xF0', 'FileKey': '0x10'}" in last
-        assert f"event 14 of process 7 on {r'C:\apps\file'!r}" in last
+
+    def test_a_write_by_the_system_has_the_names_around_it(self) -> None:
+        """The system writes through an opening of its own, which is in no recording.
+
+        Its file is the one that had the number just before or the one that had it next.
+        """
+
+        def used(path: str, key: str) -> tuple[str, ...]:
+            whole = opened("0xA0", rf"{self.DISK}\{path}")
+            return whole, done("0x0"), wrote("0xA0", key), closed("0xA0", key)
+
+        by_the_system = 8
+
+        def late(key: str) -> str:
+            return wrote("0xF0", key, by_the_system)
+
+        found = self.read(
+            # The same file on both sides. Others had the number earlier and later.
+            *used("first", "0x10"),
+            *used("same", "0x10"),
+            late("0x10"),
+            late("0x10"),
+            *used("same", "0x10"),
+            *used("last", "0x10"),
+            # Another file on each side.
+            *used("before", "0x20"),
+            late("0x20"),
+            *used("after", "0x20"),
+            # A name on one side only.
+            late("0x30"),
+            *used("after", "0x30"),
+            late("0x30"),
+            # Something unknown had the number first, and was closed.
+            late("0x40"),
+            closed("0xB0", "0x40"),
+            *used("after", "0x40"),
+        )
+        *named, unknown = [what for _, pid, what in found if pid == by_the_system]
+        assert named == [
+            r"C:\same",
+            r"C:\same",
+            rf"C:\after{record.OR}C:\before",
+            r"C:\after",
+            r"C:\after",
+        ]
+        # All that is known of it is told, to find the cause.
+        assert unknown.startswith(f"{record.UNSEEN}: 0x40")
+        assert "first {'FileObject': '0xF0', 'FileKey': '0x40'}" in unknown
+        assert "event 14 of process 7 on None" in unknown
+        assert f"event 14 of process 7 on {r'C:\after'!r}" in unknown
+
+    def test_a_file_that_was_open_already_has_its_name_from_the_system(self) -> None:
+        """The system lists the open files under the same numbers, with other events."""
+        path = rf"{self.DISK}\$Mft"
+        before = (
+            was_open("0x10", path),
+            # The end of a file, which is no open one.
+            was_open("0x20", rf"{self.DISK}\deleted", kind=35),
+        )
+        events = [wrote("0xF0", key) for key in ("0x10", "0x20")]
+        known, unknown = [what for _, _, what in self.read(*events, before=before)]
+        assert known == r"C:\$Mft"
+        assert unknown.startswith(f"{record.UNSEEN}: 0x20")
+
+    def test_without_the_list_the_recording_goes_on(self) -> None:
+        """Only one program at a time can have this list, and then there is none to read."""
+        ran = []
+
+        def refuse(*command: str | Path) -> None:
+            ran.append(command)
+            if "NT Kernel Logger" in command:
+                raise OSError("in use")
+            if any(Path(part).name == "open.etl" for part in command):
+                raise OSError("no such file")
+
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            [(_, _, what)] = self.read(
+                wrote("0xF0", "0x10"),
+                before=(was_open("0x10", rf"{self.DISK}\$Mft"),),
+                call=refuse,
+            )
+        assert what.startswith(f"{record.UNSEEN}: 0x10")
+        assert "in use" in said.getvalue()
+        assert "no such file" in said.getvalue()
+        assert any(record.EventTracing.SESSION in command for command in ran)
 
     def test_a_refused_connection_has_its_program_and_address(self) -> None:
         """Another process may ask for a program, so the socket's maker counts.
