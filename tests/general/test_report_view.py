@@ -274,6 +274,53 @@ def test_the_running_totals_add_up_the_rounded_events() -> None:
     assert view.summary.net_gain == Decimal("7.01")
 
 
+@pytest.mark.parametrize(
+    ("key", "net_proceeds", "gain", "cost"),
+    [
+        # 597 after 3 of fees is 600 of proceeds. The cost includes the fees.
+        ("sell$FOO", "597", "195", "405.00"),
+        ("sell$FOO", "597", "-20", "620.00"),
+        ("gift$FOO", "597", "-20", "620.00"),
+        ("gift-unconnected$FOO", "597", "195", "405.00"),
+        ("option$META call", "597", "195", "405.00"),
+        # 18.554 less a gain of 5.554 shows as 18.55 - 5.55.
+        ("sell$FOO", "15.554", "5.554", "13.00"),
+        # The exact cost, 13.455, would round to 13.46, but 18.55 - 5.10 is 13.45.
+        ("sell$FOO", "15.554", "5.099", "13.45"),
+        ("exempt$T26", "597", "195", None),
+    ],
+    ids=[
+        "gain",
+        "loss",
+        "clogged loss",
+        "gift to an unconnected person",
+        "option grant",
+        "rounds alike",
+        "rounds apart",
+        "exempt",
+    ],
+)
+def test_a_disposal_costs_its_shown_proceeds_less_its_shown_gain(
+    key: str, net_proceeds: str, gain: str, cost: str | None
+) -> None:
+    """The three figures agree to the penny. An exempt disposal states no cost."""
+    exact_cost = Decimal(net_proceeds) + 3 - Decimal(gain)
+    (event,) = _events(
+        {
+            key: [
+                _entry(
+                    amount=net_proceeds,
+                    fees="3",
+                    gain=gain,
+                    allowable_cost=str(exact_cost),
+                )
+            ]
+        }
+    )
+
+    assert event.cost == (None if cost is None else Decimal(cost))
+
+
 def test_an_exempt_disposal_stays_out_of_every_total() -> None:
     """Its gain is stated but disregarded, so no counter and no total moves."""
     view = build_report_view(_report({DAY: {"exempt$T26": [_disposal("10")]}}))

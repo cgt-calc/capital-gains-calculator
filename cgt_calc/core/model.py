@@ -823,6 +823,16 @@ class PortfolioEntry:
         self.amount = amount
         self.unrealized_gains = unrealized_gains
 
+    @property
+    def shown_quantity(self) -> Decimal:
+        """Units held, rounded as the report shows them."""
+        return round_decimal(self.quantity, 2)
+
+    @property
+    def shown_cost(self) -> Decimal:
+        """Cost of the units held, rounded as the report shows it."""
+        return round_decimal(self.amount, 2)
+
     def unrealized_gains_str(self) -> str:
         """Format the unrealized gains to show in the report."""
         if self.unrealized_gains is None:
@@ -840,10 +850,7 @@ class PortfolioEntry:
     @override
     def __str__(self) -> str:
         """Return string representation."""
-        return (
-            f"{self.symbol}: {round_decimal(self.quantity, 2):,}, "
-            f"£{round_decimal(self.amount, 2):,}"
-        )
+        return f"{self.symbol}: {self.shown_quantity:,}, £{self.shown_cost:,}"
 
 
 @dataclass
@@ -915,6 +922,14 @@ class CapitalGainsReport:
                     if entry.rule_type == rule_type:
                         yield entry
 
+    def holdings(self) -> list[PortfolioEntry]:
+        """Return the holdings still open at the end of the period, by symbol.
+
+        One too small to show as more than 0.00 units is still a holding.
+        """
+        held = [entry for entry in self.portfolio if entry.quantity > 0]
+        return sorted(held, key=lambda entry: entry.symbol)
+
     def total_unrealized_gains(self) -> Decimal:
         """Total unrealized gains across portfolio."""
         return sum(
@@ -943,6 +958,10 @@ class CapitalGainsReport:
                 f"allowance for {self.tax_year}/{self.tax_year + 1} is unavailable"
             )
         return max(Decimal(0), self.total_gain() - self.capital_gain_allowance)
+
+    def tax_free_gain(self) -> Decimal:
+        """Gain covered by the annual exempt amount, zero after a net loss."""
+        return max(Decimal(0), self.total_gain() - self.taxable_gain())
 
     def total_eri_amount(self, *, is_interest: bool) -> Decimal:
         """Return the total ERI distribution amount.
