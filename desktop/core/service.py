@@ -16,11 +16,11 @@ import sys
 from typing import TYPE_CHECKING, Any
 
 from cgt_calc import core
-from cgt_calc.exceptions import CgtError
-from cgt_calc.render_pdf import render_pdf
+from cgt_calc.core.exceptions import CgtError
+from cgt_calc.core.render_pdf import render_pdf
 
 if TYPE_CHECKING:
-    from cgt_calc.model import CapitalGainsReport
+    from cgt_calc.core.model import CapitalGainsReport
 
 PROTOCOL = 1
 
