@@ -11,6 +11,7 @@ Environment variables bring about what a request cannot:
 
 - `CGT_TEST_BUG`: `describe` prints this text in three ways, then fails with it
   as a defect in cgt-calc would.
+- `CGT_TEST_BUG_IN`: with it, this function of the core's fails like that instead.
 - `CGT_TEST_LOST_FILE`: `describe` fails with this text as it would when a file
   went away.
 - `CGT_TEST_FUND_FILE`: calculations read this file of funds' figures, as with
@@ -19,8 +20,6 @@ Environment variables bring about what a request cannot:
   year has none until cgt-calc is updated.
 - `CGT_TEST_DOWNLOAD`: this file is still being downloaded. When the core starts
   to read it, the browser puts the whole file, `<name>.part`, in its place.
-- `CGT_TEST_DOWNLOAD_REPLACED`: the user puts another file in its place once the
-  core has read it.
 """
 
 from __future__ import annotations
@@ -47,7 +46,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 
-def _bug(_files: Sequence[Path]) -> Never:
+def _bug(_given: object) -> Never:
     text = os.environ["CGT_TEST_BUG"]
     print(text)
     print(text, file=sys.stderr)
@@ -72,13 +71,9 @@ def _during_a_download[Given, Read](
     file = Path(os.environ["CGT_TEST_DOWNLOAD"])
 
     def read_meanwhile(given: Given) -> Read:
-        if file not in files_in(given):
-            return read(given)
-        file.with_name(f"{file.name}.part").replace(file)
-        found = read(given)
-        if "CGT_TEST_DOWNLOAD_REPLACED" in os.environ:
-            file.write_text("another file", encoding="utf-8")
-        return found
+        if file in files_in(given):
+            file.with_name(f"{file.name}.part").replace(file)
+        return read(given)
 
     return read_meanwhile
 
@@ -102,7 +97,8 @@ def main() -> None:
         platformdirs, "user_cache_dir", return_value=str(notes / "default caches")
     ).start()
     if "CGT_TEST_BUG" in os.environ:
-        mock.patch.object(core, "inspect", _bug).start()
+        function = os.environ.get("CGT_TEST_BUG_IN", "inspect")
+        mock.patch.object(core, function, _bug).start()
     if "CGT_TEST_LOST_FILE" in os.environ:
         mock.patch.object(core, "inspect", _lost_file).start()
     if funds := os.environ.get("CGT_TEST_FUND_FILE"):

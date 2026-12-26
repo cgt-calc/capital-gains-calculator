@@ -1,9 +1,10 @@
 """The requests the service answers, and the JSON it answers them with.
 
-What cgt-calc refuses with a message of its own is a `stop`. Anything else that
-goes wrong is a `fault`, a request with the wrong fields included, because only a
-change to the app or to cgt-calc puts it right. Money and quantities go out as
-text, because JavaScript reads a JSON number as a float.
+What cgt-calc refuses with a message of its own is a `stop`, and so is a file it
+cannot read. Anything else that goes wrong is a `fault`, a request with the wrong
+fields included, because only a change to the app or to cgt-calc puts it right.
+Money and quantities go out as text, because JavaScript reads a JSON number as a
+float.
 """
 
 from __future__ import annotations
@@ -16,8 +17,10 @@ from itertools import chain
 import json
 import logging
 from pathlib import Path, PurePath
+import re
 import traceback
-from typing import TYPE_CHECKING, Final, NamedTuple, override
+from typing import TYPE_CHECKING, Final, override
+from uuid import uuid4
 
 from cgt_calc import core
 from cgt_calc.core.exceptions import (
@@ -27,8 +30,10 @@ from cgt_calc.core.exceptions import (
     InteractiveInputRequiredError,
     InvalidTransactionError,
     ParsingError,
+    RejectedInput,
     UnclassifiedGiftError,
 )
+from cgt_calc.core.parsers.broker_registry import BrokerRegistry
 from cgt_calc.core.parsers.hl import HargreavesLansdownParser
 from cgt_calc.core.parsers.recognise import Recognised, files_of, recognise_file
 from cgt_calc.core.render_pdf import render_pdf
@@ -63,40 +68,20 @@ class PdfRefusedError(CgtError):
 class KeptReport:
     """A report the user can still save."""
 
-    calculation: object
+    # A UUID, so that a later service never gives the same one: the app stops a long
+    # calculation by ending the service, and can still show figures from it.
+    calculation: str
     report: CapitalGainsReport
 
 
-class _State(NamedTuple):
-    """What an export is at one moment, to compare with another."""
-
-    is_summary: bool = False
-    size: int | None = None
-    modified: int | None = None
-
-
-def _state(file: Path) -> _State:
+def _is_summary(file: Path) -> bool:
+    """Tell whether a file is a Hargreaves Lansdown summary."""
     # The core says what is wrong with a file it cannot open.
     with suppress(OSError):
         if file.is_file():
-            # Before the file is read, so a change from here on shows later.
-            stat = file.stat()
             found = recognise_file(file, file, [HargreavesLansdownParser])
-            is_summary = isinstance(found, Recognised)
-            return _State(is_summary, stat.st_size, stat.st_mtime_ns)
-    return _State()
-
-
-def _states(inputs: Iterable[Path]) -> dict[Path, _State]:
-    """Look at each export a request stands for."""
-    states: dict[Path, _State] = {}
-    for given in inputs:
-        files: list[tuple[Path, str | None]] = [(given, None)]
-        # Python 3.12 and 3.13 raise this in a folder that cannot be searched.
-        with suppress(OSError):
-            files = files_of(given)
-        states |= {file: _state(file) for file, problem in files if problem is None}
-    return states
+            return isinstance(found, Recognised)
+    return False
 
 
 @dataclass
@@ -119,20 +104,24 @@ class Service:
 
     @contextmanager
     def protecting(self, inputs: Sequence[Path]) -> Generator[None]:
-        """Let no PDF replace an export that the core reads meanwhile.
+        """Let no PDF replace an export of this request from here on.
 
-        The core looks for itself at what a file is. One that changes meanwhile,
-        such as a download that finishes, can have been a summary when it did.
+        The exports are looked at last, so a summary whose download finishes while
+        the core reads it is seen. One that has gone, been locked or been replaced
+        by then is not.
         """
-        before = _states(inputs)
         try:
             yield
         finally:
-            after = _states(inputs)
-            for file, state in before.items() | after.items():
-                self.exports.add(file)
-                if state.is_summary or before.get(file) != after.get(file):
-                    self.note_folders.add(file.parent)
+            for given in inputs:
+                files = [given]
+                # Python 3.12 and 3.13 raise this in a folder they cannot search.
+                with suppress(OSError):
+                    files = [file for file, _ in files_of(given)]
+                for file in files:
+                    self.exports.add(file)
+                    if _is_summary(file):
+                        self.note_folders.add(file.parent)
 
     def could_be_export(self, path: Path) -> bool:
         """Tell whether a file could be one of the exports, by whatever name."""
@@ -149,9 +138,8 @@ class Service:
 
 @dataclass(frozen=True)
 class Call:
-    """One request's number, its fields, and the warnings while it is answered."""
+    """One request's fields, and the warnings while it is answered."""
 
-    number: object
     given: object
     checks: list[str] = field(default_factory=list)
 
@@ -207,6 +195,44 @@ def _paths(given: object) -> tuple[Path, ...]:
     return tuple(_path(path) for path in given)
 
 
+def _income(given: object) -> Decimal:
+    if not isinstance(given, str):
+        raise TypeError("The income must be text")
+    # As on the command line: the dot in 60.000 can separate thousands or pence.
+    if not re.fullmatch(r"\d{1,12}", given):
+        raise CgtError(
+            "The income must be whole pounds, written in digits only such as 45000, "
+            f"but it is '{given}'"
+        )
+    return Decimal(given)
+
+
+def _is_pipe(path: Path) -> bool:
+    # Python 3.12 and 3.13 raise this in a folder that cannot be searched.
+    with suppress(OSError):
+        return path.is_fifo()
+    return False
+
+
+def _refuse_unusable(files: Sequence[Path], *, needs_update: bool = False) -> None:
+    """Refuse the files that `describe` gives a reason for, each with its reason."""
+    # A report that a calculation leaves out on purpose has a reason too.
+    skipped = {
+        kind for broker in BrokerRegistry.brokers() for kind in broker.skipped_kinds
+    }
+    unusable = [
+        RejectedInput(described.path, described.reason)
+        for described in core.inspect(files)
+        if described.reason and described.kind not in skipped
+    ]
+    if unusable:
+        raise CgtError(
+            "\n".join(file.reason for file in unusable),
+            needs_update=needs_update,
+            rejected_inputs=unusable,
+        )
+
+
 def _as_json(value: object) -> object:
     """Give `json.dumps` a value of the core's that it cannot write itself."""
     if isinstance(value, Decimal):
@@ -251,8 +277,8 @@ def describe(service: Service, call: Call) -> dict[str, object]:
 def calculate(service: Service, call: Call) -> dict[str, object]:
     """Calculate one tax year, and keep its report for `save_pdf`.
 
-    `income` is the user's taxable income in whole pounds, before the Personal
-    Allowance and without the report's dividends, interest and miscellaneous
+    `income` is the user's taxable income as text, in whole pounds, before the
+    Personal Allowance and without the report's dividends, interest and miscellaneous
     income, which the core adds. Two parts it does not add, so the app must ask
     for them. While `tax` depends on the income, the report's income summary
     says when:
@@ -267,10 +293,6 @@ def calculate(service: Service, call: Call) -> dict[str, object]:
     files, tax_year = _paths(given["files"]), given["tax_year"]
     if not isinstance(tax_year, int):
         raise TypeError("The tax year must be a whole number")
-    income = Decimal(str(given["income"])) if "income" in given else None
-    # Dropped before any file is looked at, so that whatever goes wrong with one
-    # leaves no earlier figures to save.
-    service.reports.pop(tax_year, None)
     if not service.yahoo_folder_set:
         # Imported here because it loads pandas. Despite its name, this moves
         # all the library's caches out of the home folder.
@@ -278,7 +300,15 @@ def calculate(service: Service, call: Call) -> dict[str, object]:
 
         yfinance.set_tz_cache_location(str(service.lookups_folder / "yahoo"))
         service.yahoo_folder_set = True
-    with _collecting(call.checks):
+    # Around every stop up to the end of the read, so that the files of a stopped
+    # calculation are protected too.
+    with service.protecting(files):
+        income = _income(given["income"]) if "income" in given else None
+        # Dropped before any file is looked at, so that whatever goes wrong with one
+        # leaves no earlier figures to save.
+        service.reports.pop(tax_year, None)
+        # The core would wait for a program to write to one.
+        _refuse_unusable([file for file in files if _is_pipe(file)])
         request = core.CalculationRequest(
             tax_year=tax_year,
             inputs=files,
@@ -286,15 +316,25 @@ def calculate(service: Service, call: Call) -> dict[str, object]:
             isin_translation_file=service.lookups_folder / "isin_translation.csv",
             spin_offs_file=service.list_folder / "spin_offs.csv",
         )
-        with service.protecting(files):
-            loaded = core.load(request)
+        try:
+            with _collecting(call.checks):
+                loaded = core.load(request)
+        except (CgtError, OSError):
+            raise
+        except Exception:
+            # Either a malformed file or a defect. The core tells them apart only
+            # when it describes the files.
+            _refuse_unusable(files, needs_update=True)
+            raise
+    with _collecting(call.checks):
         report = core.calculate(core.prepare(request, loaded))
         tax = estimate_tax(report, income)
         view = build_report_view(report)
-    service.reports[tax_year] = KeptReport(call.number, report)
+    kept = KeptReport(str(uuid4()), report)
+    service.reports[tax_year] = kept
     has_allowance = report.capital_gain_allowance is not None
     return {
-        "calculation": call.number,
+        "calculation": kept.calculation,
         "report": view,
         "annual_exempt_amount": report.capital_gain_allowance,
         "tax_free_gain": report.tax_free_gain() if has_allowance else None,
@@ -449,14 +489,16 @@ def answer(service: Service, line: bytes, diagnostics: TextIO) -> str:
             return json.dumps({**reply, "mismatch": {"service": VERSION}})
         _take_fields(message, {"v", "id", "do"}, {"with"})
         request = REQUESTS[message["do"]]
-        call = Call(message["id"], message.get("with", {}))
+        call = Call(message.get("with", {}))
         try:
             outcome = {"result": request(service, call)}
         except (CgtError, OSError) as err:
             outcome = {"stop": _stop(err, call.checks)}
         return json.dumps({**reply, **outcome}, default=_as_json)
     except Exception as err:  # noqa: BLE001
-        # Its message can hold amounts and paths, so neither side is given it.
-        diagnostics.write(f"fault {type(err).__name__} {_place(err)}\n")
+        # Its message can hold amounts and paths, so neither side is given it. The
+        # name of a module that a packaged app lacks holds neither.
+        module = f" {err.name}" if isinstance(err, ImportError) else ""
+        diagnostics.write(f"fault {type(err).__name__} {_place(err)}{module}\n")
         diagnostics.flush()
         return json.dumps({**reply, "fault": {}})

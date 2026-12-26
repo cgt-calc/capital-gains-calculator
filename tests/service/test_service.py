@@ -24,6 +24,7 @@ from dateutil.relativedelta import relativedelta
 import pytest
 
 from cgt_calc.core.dates import get_tax_year_for_date
+from tests.general.test_inspect import MSSB, _malformed_note
 from tests.hl.test_hl import BUY_NOTE_LINES, BUY_ROW, HL_CSV_HEADER, _note
 from tests.utils import T212_HEADER, build_cmd, pdf_text, run_cli, summary_figure
 
@@ -57,24 +58,20 @@ def _write(tmp_path: Path, name: str, lines: list[str]) -> Path:
     return path
 
 
-def _run(
-    tmp_path: Path, *lines: str, **environment: str
-) -> subprocess.CompletedProcess[str]:
-    """Send lines to a new service, and wait for it to answer them and end."""
+def _offline(
+    tmp_path: Path, **environment: str
+) -> tuple[list[str], Path, dict[str, str]]:
+    """Make a service's folders, and return its command, folder and environment."""
     for name in ("home", "work", "notes", "lists", "lookups"):
         (tmp_path / name).mkdir(exist_ok=True)
     rates = tmp_path / "lookups" / "exchange_rates.csv"
     if not rates.exists():
         shutil.copy2(REPOSITORY / "tests" / "exchange_rates_data.csv", rates)
     folders = [str(tmp_path / name) for name in ("notes", "lists", "lookups")]
-    return subprocess.run(
+    return (
         [sys.executable, "-m", "tests.service.offline", *folders],
-        input="".join(f"{line}\n" for line in lines),
-        capture_output=True,
-        encoding="utf-8",
-        check=True,
-        cwd=tmp_path / "work",
-        env={
+        tmp_path / "work",
+        {
             **os.environ,
             "PYTHONPATH": str(REPOSITORY),
             "HOME": str(tmp_path / "home"),
@@ -84,42 +81,43 @@ def _run(
     )
 
 
-def _lines(*requests: Request) -> list[str]:
-    """Write requests as the app sends them, numbered from 1."""
-    return [
-        json.dumps({"v": 2, "id": number, "do": do, "with": fields}, default=str)
-        for number, (do, fields) in enumerate(requests, 1)
-    ]
-
-
-def _ask(
-    tmp_path: Path, *requests: Request, **environment: str
-) -> list[SimpleNamespace]:
-    """Return a new service's answers. Requests are numbered from 1.
-
-    Nothing is on the diagnostic stream, which has a line for each fault.
-    """
-    result = _run(tmp_path, *_lines(*requests), **environment)
-    assert result.stderr == ""
-    return [
-        json.loads(line, object_hook=lambda fields: SimpleNamespace(**fields))
-        for line in result.stdout.splitlines()
-    ]
+def _run(
+    tmp_path: Path, *lines: str, **environment: str
+) -> subprocess.CompletedProcess[str]:
+    """Send lines to a new service, and wait for it to answer them and end."""
+    program, folder, variables = _offline(tmp_path, **environment)
+    return subprocess.run(
+        program,
+        input="".join(f"{line}\n" for line in lines),
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+        cwd=folder,
+        env=variables,
+    )
 
 
 @contextmanager
-def _started(module: str, *folders: Path) -> Generator[Callable[[str], str]]:
-    """Start a service that answers a line at a time, for a test to act between."""
+def _started(
+    program: list[str], folder: Path, variables: dict[str, str] | None = None
+) -> Generator[Callable[[str], str]]:
+    """Start a service that answers a line at a time, for a test to act between.
+
+    Nothing is on the diagnostic stream, which has a line for each fault.
+    """
     with subprocess.Popen(
-        [sys.executable, "-m", module, *map(str, folders)],
+        program,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         encoding="utf-8",
-        cwd=REPOSITORY,
+        cwd=folder,
+        env=variables,
     ) as service:
-        questions, answers = service.stdin, service.stdout
+        questions, answers, faults = service.stdin, service.stdout, service.stderr
         assert questions is not None
         assert answers is not None
+        assert faults is not None
 
         def ask(line: str) -> str:
             questions.write(f"{line}\n")
@@ -127,14 +125,53 @@ def _started(module: str, *folders: Path) -> Generator[Callable[[str], str]]:
             return answers.readline()
 
         # Without an answer the wait would never end.
-        too_late = threading.Timer(60, service.kill)
+        too_late = threading.Timer(120, service.kill)
         too_late.start()
         try:
             yield ask
+            questions.close()
+            assert faults.read() == ""
         finally:
             too_late.cancel()
             questions.close()
     assert service.returncode == 0
+
+
+@contextmanager
+def _service(
+    tmp_path: Path, **environment: str
+) -> Generator[Callable[[Request], SimpleNamespace]]:
+    """Start a service that answers a request at a time.
+
+    A test names a calculation by its place among the requests, from 1, and the
+    service gets the number it gave that calculation. Every request has the same
+    `id`, which the service only gives back.
+    """
+    numbers: dict[object, object] = {}
+    with _started(*_offline(tmp_path, **environment)) as ask_line:
+
+        def ask(request: Request) -> SimpleNamespace:
+            do, fields = request
+            if do == "save_pdf":
+                fields = {**fields, "calculation": numbers[fields["calculation"]]}
+            message = {"v": 2, "id": "same", "do": do, "with": fields}
+            reply: SimpleNamespace = json.loads(
+                ask_line(json.dumps(message, default=str)),
+                object_hook=lambda each: SimpleNamespace(**each),
+            )
+            result = getattr(reply, "result", None)
+            numbers[len(numbers) + 1] = getattr(result, "calculation", None)
+            return reply
+
+        yield ask
+
+
+def _ask(
+    tmp_path: Path, *requests: Request, **environment: str
+) -> list[SimpleNamespace]:
+    """Return a new service's answers, as `_service` gives them."""
+    with _service(tmp_path, **environment) as ask:
+        return [ask(request) for request in requests]
 
 
 def _calculate(*files: Path, year: int = 2023, **more: object) -> Request:
@@ -146,7 +183,7 @@ def _save(calculation: int, path: Path) -> Request:
 
 
 def _figures(reply: SimpleNamespace) -> dict[str, object]:
-    """Return a calculation's result without the number of the request."""
+    """Return a calculation's result without the number the service gave it."""
     return {**vars(reply.result), "calculation": None}
 
 
@@ -164,7 +201,8 @@ def _files(tmp_path: Path) -> set[str]:
 
 def test_the_real_program_answers_before_its_input_ends(tmp_path: Path) -> None:
     """The app waits for each answer with the pipe open, so none may be held back."""
-    with _started("cgt_calc.service", tmp_path, tmp_path) as ask:
+    program = [sys.executable, "-m", "cgt_calc.service", str(tmp_path), str(tmp_path)]
+    with _started(program, REPOSITORY) as ask:
         reply = ask('{"v": 2, "id": "first", "do": "hello"}')
 
     assert reply == '{"v": 2, "id": "first", "result": {}}\n'
@@ -193,22 +231,42 @@ def test_it_does_not_start_without_two_absolute_folders(folders: list[str]) -> N
     )
 
 
-def test_a_packaged_app_without_a_module_says_which() -> None:
-    """Standard error already goes nowhere when the core is imported."""
+def _run_without(
+    module: str, folder: Path, line: str = ""
+) -> subprocess.CompletedProcess[str]:
+    """Send a line to a service that was packaged without a module."""
     start = (
-        "import runpy, sys; sys.modules['cgt_calc.service.options'] = None; "
+        f"import runpy, sys; sys.modules['{module}'] = None; "
         "runpy.run_module('cgt_calc.service', run_name='__main__', alter_sys=True)"
     )
-    result = subprocess.run(
-        [sys.executable, "-c", start, str(REPOSITORY), str(REPOSITORY)],
-        stdin=subprocess.DEVNULL,
+    return subprocess.run(
+        [sys.executable, "-c", start, str(folder), str(folder)],
+        input=line,
         capture_output=True,
         encoding="utf-8",
         check=False,
     )
 
+
+def test_a_packaged_app_without_a_module_says_which(tmp_path: Path) -> None:
+    """Standard error already goes nowhere when the core is imported."""
+    result = _run_without("cgt_calc.service.options", tmp_path)
+
     assert (result.returncode, result.stdout) == (1, "")
     assert result.stderr == "fault ModuleNotFoundError cgt_calc.service.options\n"
+
+
+def test_a_module_missed_only_by_a_request_is_named_too(tmp_path: Path) -> None:
+    """Yahoo's library is slow to import, so the first calculation does it."""
+    asked = {"files": [str(_write(tmp_path, "raw.csv", GAIN))], "tax_year": 2023}
+    line = json.dumps({"v": 2, "id": 1, "do": "calculate", "with": asked})
+
+    result = _run_without("yfinance", tmp_path, line)
+
+    assert result.stdout == '{"v": 2, "id": 1, "fault": {}}\n'
+    assert re.fullmatch(
+        r"fault ModuleNotFoundError service/requests\.py:\d+ yfinance\n", result.stderr
+    )
 
 
 # ===== figures =====
@@ -231,13 +289,12 @@ def test_a_calculation_gives_the_figures_worked_out_by_hand(tmp_path: Path) -> N
 
     basic, higher, unknown = _ask(
         tmp_path,
-        _calculate(history, income=30000),
+        _calculate(history, income="30000"),
         _calculate(history, income="60000"),
         _calculate(history),
     )
 
     result = basic.result
-    assert result.calculation == 1
     assert result.report.title_period == "2023-24"
     summary = result.report.summary
     assert (summary.disposal_proceeds, summary.allowable_costs, summary.net_gain) == (
@@ -246,7 +303,15 @@ def test_a_calculation_gives_the_figures_worked_out_by_hand(tmp_path: Path) -> N
         "11992.00",
     )
     assert (summary.disposal_count, summary.total_loss) == (1, "0.00")
-    assert [day.date for day in result.report.days] == ["2023-05-02", "2023-09-01"]
+    bought, sold = result.report.days
+    assert (bought.date, sold.date) == ("2023-05-02", "2023-09-01")
+    ((matched,),) = (event.lines for event in sold.events)
+    assert (matched.rule, matched.quantity) == ("SECTION 104", "800")
+    assert (matched.proceeds, matched.cost, matched.gain) == (
+        "20000.00",
+        "8008.00",
+        "11992.00",
+    )
     assert result.annual_exempt_amount == "6000"
     assert (result.tax_free_gain, result.taxable_gain) == ("6000.00", "5992.00")
     assert [vars(holding) for holding in result.holdings] == [
@@ -265,6 +330,22 @@ def test_a_calculation_gives_the_figures_worked_out_by_hand(tmp_path: Path) -> N
     }
 
 
+@pytest.mark.parametrize("income", ["60.000", "6e4", "60_000", "60,000", "a lot"])
+def test_an_income_that_is_not_in_digits_only_is_refused(
+    tmp_path: Path, income: str
+) -> None:
+    """Python reads 60.000 as 60, and the tax would be at 10% instead of 20%."""
+    history = _write(tmp_path, "raw.csv", GAIN)
+
+    (reply,) = _ask(tmp_path, _calculate(history, income=income))
+
+    assert reply.stop.kind == "other"
+    assert reply.stop.message == (
+        "The income must be whole pounds, written in digits only such as 45000, "
+        f"but it is '{income}'"
+    )
+
+
 def test_a_calculation_gives_the_command_lines_figures(tmp_path: Path) -> None:
     """The history has a repurchase within 30 days, a split, losses and a dividend.
 
@@ -272,7 +353,7 @@ def test_a_calculation_gives_the_command_lines_figures(tmp_path: Path) -> None:
     """
     history = REPOSITORY / "tests/raw/data/test_data_2.csv"
 
-    (reply,) = _ask(tmp_path, _calculate(history, year=2022, income=30000))
+    (reply,) = _ask(tmp_path, _calculate(history, year=2022, income="30000"))
     printed = run_cli(
         build_cmd("--year", "2022", "--income", "30000", "--no-report", str(history))
     ).stdout
@@ -306,7 +387,7 @@ def test_a_year_whose_exempt_amount_is_not_known_has_only_its_gain(
     history = _write(tmp_path, "raw.csv", GAIN)
 
     (reply,) = _ask(
-        tmp_path, _calculate(history, income=30000), CGT_TEST_NO_EXEMPT_AMOUNTS="1"
+        tmp_path, _calculate(history, income="30000"), CGT_TEST_NO_EXEMPT_AMOUNTS="1"
     )
 
     result = reply.result
@@ -458,21 +539,61 @@ def test_files_that_are_no_exports_are_each_given_with_the_reason(
     reason="Windows and an administrator open the locked file",
 )
 def test_a_file_that_cannot_be_opened_is_given_with_the_reason(tmp_path: Path) -> None:
-    """The service looks for a summary before the core says what each file is.
-
-    Opening a pipe would wait for a program to write to it.
-    """
+    """The service looks for a summary too, and must not fail on the file itself."""
     locked = _write(tmp_path, "locked.csv", GAIN)
     locked.chmod(0)
+
+    (reply,) = _ask(tmp_path, ("describe", {"files": [locked]}))
+
+    (described,) = reply.result.files
+    assert "Permission denied" in described.reason
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no pipes in folders")
+def test_a_pipe_is_refused_without_opening_it(tmp_path: Path) -> None:
+    """Opening one waits for a program to write to it, and no request is answered."""
     pipe = tmp_path / "pipe"
     os.mkfifo(pipe)
-    request = {"v": 2, "id": 1, "do": "describe", "with": {"files": [locked, pipe]}}
 
-    with _started("tests.service.offline", tmp_path, tmp_path, tmp_path) as ask:
-        reply = ask(json.dumps(request, default=str))
+    described, stopped = _ask(
+        tmp_path, ("describe", {"files": [pipe]}), _calculate(pipe)
+    )
 
-    assert "Permission denied" in reply
-    assert "can be read only once" in reply
+    (file,) = described.result.files
+    assert "can be read only once" in file.reason
+    assert stopped.stop.kind == "unusable_files"
+    assert [vars(each) for each in stopped.stop.details.files] == [
+        {"path": str(pipe), "reason": file.reason}
+    ]
+
+
+def test_a_malformed_export_is_refused_with_the_reason_describe_gives(
+    tmp_path: Path,
+) -> None:
+    """A library's error for a contract note names neither the file nor its problem.
+
+    A calculation leaves the Morgan Stanley report out, so it is not to blame,
+    although it has a reason too. The file can also be of a format that is newer
+    than cgt-calc.
+    """
+    summary = _malformed_note(tmp_path)
+    left_out = MSSB / "Releases Net Shares Report.csv"
+
+    described, stopped = _ask(
+        tmp_path,
+        ("describe", {"files": [left_out, summary]}),
+        _calculate(left_out, summary),
+    )
+
+    assert [bool(file.reason) for file in described.result.files] == [True, True]
+    reason = described.result.files[1].reason
+    assert reason.endswith("but cgt-calc cannot read what it holds.")
+    assert stopped.stop.kind == "unusable_files"
+    assert [vars(each) for each in stopped.stop.details.files] == [
+        {"path": str(summary), "reason": reason}
+    ]
+    assert stopped.stop.message == reason
+    assert stopped.stop.needs_update
 
 
 def test_an_export_moved_away_is_named_as_the_file_it_was(tmp_path: Path) -> None:
@@ -827,16 +948,23 @@ def test_a_warning_is_a_check_of_the_calculation_and_of_nothing_else(
 # ===== faults and versions =====
 
 
-def test_a_defect_tells_nobody_what_it_was_working_on(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("function", "do", "more"),
+    [("inspect", "describe", {}), ("load", "calculate", {"tax_year": 2023})],
+)
+def test_a_defect_tells_nobody_what_it_was_working_on(
+    tmp_path: Path, function: str, do: str, more: dict[str, int]
+) -> None:
     """Stray output is dropped, and a defect is only its class and its place.
 
     The service goes on to answer the next request. The text has a pound sign and
     the streams take only ASCII, as a Windows code page may lack a character: a
-    program that fails while it prints would hide what went wrong.
+    program that fails while it prints would hide what went wrong. There is nothing
+    wrong with the file, so a calculation does not blame it.
     """
     history = _write(tmp_path, "raw.csv", GAIN)
     requests = [
-        {"v": 2, "id": 1, "do": "describe", "with": {"files": [str(history)]}},
+        {"v": 2, "id": 1, "do": do, "with": {"files": [str(history)], **more}},
         {"v": 2, "id": 2, "do": "hello"},
     ]
 
@@ -844,6 +972,7 @@ def test_a_defect_tells_nobody_what_it_was_working_on(tmp_path: Path) -> None:
         tmp_path,
         *map(json.dumps, requests),
         CGT_TEST_BUG=f"Sell 40 ACME, price £13.57 in {history}",
+        CGT_TEST_BUG_IN=function,
         PYTHONIOENCODING="ascii",
     )
 
@@ -864,7 +993,7 @@ def test_a_request_the_service_does_not_know_is_a_fault(tmp_path: Path) -> None:
         {"do": "calculate", "with": {"files": [history]}},
         {"do": "calculate", "with": {**asked, "balance_check": False}},
         {"do": "calculate", "with": {**asked, "tax_year": "2023"}},
-        {"do": "calculate", "with": {**asked, "income": "a lot"}},
+        {"do": "calculate", "with": {**asked, "income": None}},
         {"do": "calculate", "with": {**asked, "files": history}},
         {"do": "calculate", "with": {**asked, "files": ["raw.csv"]}},
         # The core reads "-" from standard input, which holds the requests.
@@ -893,31 +1022,33 @@ def test_an_app_of_another_version_is_told_so_and_nothing_is_run(
 ) -> None:
     """The first version answered `hello` alike, so only the number tells them apart.
 
-    The report of the refused calculation is not there to save.
+    A calculation that stops leaves no figures of its year to save, so the figures
+    from before show that the refused one was not run.
     """
-    history = _write(tmp_path, "raw.csv", GAIN)
+    asked = {"files": [str(_write(tmp_path, "raw.csv", GAIN))], "tax_year": 2023}
+    broken = {**asked, "files": [str(_write(tmp_path, "broken.csv", ["a,b"]))]}
     pdf = tmp_path / "report.pdf"
-    asked = {"files": [str(history)], "tax_year": 2023}
     requests = [
         {"v": 1, "id": 1, "do": "hello"},
-        {"v": 1, "id": 2, "do": "calculate", "with": asked},
+        {"v": 1, "id": 2, "do": "calculate", "with": broken},
         {"id": 3, "do": "hello"},
     ]
-    save = {"calculation": 2, "path": str(pdf)}
 
-    result = _run(
-        tmp_path,
-        *map(json.dumps, requests),
-        json.dumps({"v": 2, "id": 4, "do": "save_pdf", "with": save}),
-    )
+    with _started(*_offline(tmp_path)) as ask:
+        first = ask(json.dumps({"v": 2, "id": 0, "do": "calculate", "with": asked}))
+        replies = [ask(json.dumps(request)) for request in requests]
+        save = {
+            "calculation": json.loads(first)["result"]["calculation"],
+            "path": str(pdf),
+        }
+        saved = ask(json.dumps({"v": 2, "id": 4, "do": "save_pdf", "with": save}))
 
-    *others, refused = result.stdout.splitlines()
-    assert others == [
-        json.dumps({"v": 2, "id": number, "mismatch": {"service": 2}})
+    assert replies == [
+        f'{{"v": 2, "id": {number}, "mismatch": {{"service": 2}}}}\n'
         for number in (1, 2, 3)
     ]
-    assert json.loads(refused)["stop"]["details"] == {"reason": "calculation"}
-    assert result.stderr == ""
+    assert saved == '{"v": 2, "id": 4, "result": {}}\n'
+    assert "£11,992.00" in pdf_text(pdf)
 
 
 # ===== saving =====
@@ -928,38 +1059,67 @@ def test_the_pdf_has_the_figures_of_the_calculation_it_is_asked_for(
 ) -> None:
     """The app calculates every year, so the last one is often not on screen.
 
-    Calculating a year again, or a stop, leaves nothing of the year to save. A
-    PDF saved earlier can be replaced. It is the only file written outside the
-    folder of lookups.
+    Calculating a year again, or a stop, leaves nothing of the year to save. An
+    income that was mistyped does not count, because no file is read. A PDF saved
+    earlier can be replaced. It is the only file written outside the folder of
+    lookups.
     """
     history = _write(tmp_path, "raw.csv", GAIN)
     other = _write(tmp_path, "other.csv", [RAW_HEADER, PAID_IN])
     broken = _write(tmp_path, "broken.csv", [RAW_HEADER, "2023-05-02,BUY,ACME"])
     pdf = tmp_path / "Gains 2023.24.pdf"
     replaced = tmp_path / "replaced.pdf"
-    before = _files(tmp_path)
 
-    replies = _ask(
-        tmp_path,
-        _calculate(history),
-        _calculate(history, year=2024),
-        _save(2, pdf),
-        _save(1, pdf),
-        _calculate(other),
-        _save(1, replaced),
-        _calculate(broken, year=2024),
-        _save(2, replaced),
-    )
+    with _service(tmp_path) as ask:
+        before = _files(tmp_path)
+        ask(_calculate(history))
+        ask(_calculate(history, year=2024))
+        assert ask(_calculate(history, income="60.000")).stop
+        assert vars(ask(_save(2, pdf)).result) == {}
+        later = pdf_text(pdf)
+        assert vars(ask(_save(1, pdf)).result) == {}
+        earlier = pdf_text(pdf)
+        ask(_calculate(other))
+        refused = [ask(_save(1, replaced))]
+        ask(_calculate(broken, year=2024))
+        refused.append(ask(_save(2, replaced)))
 
-    assert [vars(replies[number].result) for number in (2, 3)] == [{}, {}]
-    text = pdf_text(pdf)
-    assert "2023-24" in text
-    assert "£11,992.00" in text
-    for number in (5, 7):
-        assert replies[number].stop.kind == "pdf"
-        assert vars(replies[number].stop.details) == {"reason": "calculation"}
+    assert "2024-25" in later
+    assert "2023-24" not in later
+    assert "2023-24" in earlier
+    assert "£11,992.00" in earlier
+    for reply in refused:
+        assert reply.stop.kind == "pdf"
+        assert vars(reply.stop.details) == {"reason": "calculation"}
     written = _files(tmp_path) - before
     assert {path for path in written if not path.startswith("lookups/")} == {pdf.name}
+
+
+def test_a_new_service_does_not_take_an_earlier_ones_calculation_for_its_own(
+    tmp_path: Path,
+) -> None:
+    """The app ends a service to stop a long calculation, and starts another.
+
+    The figures on screen can still be the earlier one's. Here both services
+    calculate first, for requests with the same `id`, and the years differ.
+    """
+    history = _write(tmp_path, "raw.csv", GAIN)
+    pdf = tmp_path / "report.pdf"
+    (on_screen,) = _ask(tmp_path, _calculate(history))
+    earlier = on_screen.result.calculation
+    save = {"v": 2, "id": 2, "do": "save_pdf"}
+    asked = {"files": [str(history)], "tax_year": 2024}
+
+    result = _run(
+        tmp_path,
+        json.dumps({"v": 2, "id": "same", "do": "calculate", "with": asked}),
+        json.dumps({**save, "with": {"calculation": earlier, "path": str(pdf)}}),
+    )
+
+    calculated, refused = map(json.loads, result.stdout.splitlines())
+    assert "result" in calculated
+    assert refused["stop"]["details"] == {"reason": "calculation"}
+    assert not pdf.exists()
 
 
 def test_a_pdf_is_saved_though_the_exports_have_been_moved_away(tmp_path: Path) -> None:
@@ -972,19 +1132,14 @@ def test_a_pdf_is_saved_though_the_exports_have_been_moved_away(tmp_path: Path) 
     summary, _ = _hl_exports(tmp_path)
     pdf = tmp_path / "report.pdf"
     pdf.write_bytes(b"an earlier report")
-    notes = tmp_path / "notes"
-    notes.mkdir()
-    describe, calculate, save = _lines(
-        ("describe", {"files": [summary]}), _calculate(history), _save(2, pdf)
-    )
 
-    with _started("tests.service.offline", notes, tmp_path, tmp_path) as ask:
-        ask(describe)
-        ask(calculate)
+    with _service(tmp_path) as ask:
+        ask(("describe", {"files": [summary]}))
+        ask(_calculate(history))
         history.parent.rename(tmp_path / "elsewhere")
-        reply = ask(save)
+        saved = ask(_save(2, pdf))
 
-    assert reply == '{"v": 2, "id": 3, "result": {}}\n'
+    assert vars(saved.result) == {}
     assert "£11,992.00" in pdf_text(pdf)
 
 
@@ -1020,32 +1175,39 @@ def _hl_exports(tmp_path: Path) -> tuple[Path, Path]:
     return summary, note
 
 
-@pytest.mark.parametrize("request_name", ["describe", "calculate"])
+@pytest.mark.parametrize(
+    ("year", "income", "stopped_by"),
+    [
+        pytest.param(None, "", None, id="described"),
+        pytest.param(2025, "60000", "broken.csv", id="a broken file"),
+        pytest.param(2000, "60000", "got 2000", id="a year too early"),
+        pytest.param(2025, "60.000", "'60.000'", id="an income"),
+    ],
+)
 def test_an_export_added_after_the_calculation_is_not_replaced_either(
-    tmp_path: Path, request_name: str
+    tmp_path: Path, year: int | None, income: str, stopped_by: str | None
 ) -> None:
     """The figures on screen can be from before the user added an account.
 
-    The calculation with that account stops while the core reads the exports: it
-    reads a RAW file last, and this one is broken.
+    A calculation with that account can stop before the core reads a file, or
+    while it reads them: it reads a RAW file last, and this one is broken.
     """
     history = tmp_path / "raw.csv"
     history.write_text("\n".join(GAIN), encoding="utf-8")
     summary, note = _hl_exports(tmp_path)
     broken = _write(tmp_path, "broken.csv", [RAW_HEADER, "2023-05-02,BUY,ACME"])
     content = note.read_bytes()
-    added: dict[str, Request] = {
-        "describe": ("describe", {"files": [summary]}),
-        "calculate": _calculate(summary, broken, year=2025),
-    }
+    added: Request = ("describe", {"files": [summary]})
+    if year is not None:
+        added = _calculate(summary, broken, year=year, income=income)
 
-    first, second, refused = _ask(
-        tmp_path, _calculate(history), added[request_name], _save(1, note)
-    )
+    first, second, refused = _ask(tmp_path, _calculate(history), added, _save(1, note))
 
     assert vars(first).keys() == {"v", "id", "result"}
-    if request_name == "calculate":
-        assert second.stop.details.path == str(broken)
+    if stopped_by is None:
+        assert vars(second).keys() == {"v", "id", "result"}
+    else:
+        assert stopped_by in second.stop.message
     assert vars(refused.stop.details) == {"reason": "export"}
     assert note.read_bytes() == content
 
@@ -1080,39 +1242,24 @@ def test_a_contract_note_renamed_after_it_was_read_is_not_replaced(
     content = note.read_bytes()
     renamed = note.with_name("January.pdf")
     link = tmp_path / "link.pdf"
-    notes = tmp_path / "notes"
-    notes.mkdir()
-    calculate, *saves = _lines(
-        _calculate(summary, year=2025), _save(1, renamed), _save(1, link)
-    )
 
-    with _started("tests.service.offline", notes, tmp_path, tmp_path) as ask:
-        calculated = json.loads(ask(calculate))
+    with _service(tmp_path) as ask:
+        calculated = ask(_calculate(summary, year=2025))
         note.rename(renamed)
         link.hardlink_to(renamed)
-        replies = [json.loads(ask(save)) for save in saves]
+        replies = [ask(_save(1, path)) for path in (renamed, link)]
 
-    assert "result" in calculated
+    assert calculated.result
     assert renamed.read_bytes() == content
-    reasons = [reply["stop"]["details"] for reply in replies]
+    reasons = [vars(reply.stop.details) for reply in replies]
     assert reasons == [{"reason": "export"}] * 2
 
 
 @pytest.mark.parametrize("request_name", ["describe", "calculate"])
-@pytest.mark.parametrize(
-    "then",
-    [
-        pytest.param({}, id="then left there"),
-        pytest.param({"CGT_TEST_DOWNLOAD_REPLACED": "1"}, id="then replaced"),
-    ],
-)
 def test_a_contract_note_beside_a_summary_that_was_downloading_is_not_replaced(
-    tmp_path: Path, request_name: str, then: dict[str, str]
+    tmp_path: Path, request_name: str
 ) -> None:
-    """The service finds an empty file, and the core a moment later a summary.
-
-    Once replaced, the summary was never there when the service looked.
-    """
+    """The file is empty when the request arrives, and a summary for the core."""
     history = tmp_path / "raw.csv"
     history.write_text("\n".join(GAIN), encoding="utf-8")
     summary, note = _hl_exports(tmp_path)
@@ -1130,7 +1277,6 @@ def test_a_contract_note_beside_a_summary_that_was_downloading_is_not_replaced(
         added[request_name],
         _save(1, note),
         CGT_TEST_DOWNLOAD=str(summary),
-        **then,
     )
 
     # The core did read the note, which the purchase needs and which names VHVG.
@@ -1149,22 +1295,16 @@ def test_a_report_in_a_folder_added_before_its_export_is_replaced(
     earlier = tmp_path / "exports" / "report.pdf"
     earlier.parent.mkdir()
     earlier.write_bytes(b"an earlier report")
-    notes = tmp_path / "notes"
-    notes.mkdir()
-    describe, calculate, save = _lines(
-        ("describe", {"files": [earlier.parent]}),
-        _calculate(earlier.parent),
-        _save(2, earlier),
-    )
 
-    with _started("tests.service.offline", notes, tmp_path, tmp_path) as ask:
-        described = ask(describe)
+    with _service(tmp_path) as ask:
+        described = ask(("describe", {"files": [earlier.parent]}))
         _write(tmp_path, "raw.csv", GAIN)
-        ask(calculate)
-        saved = ask(save)
+        ask(_calculate(earlier.parent))
+        saved = ask(_save(2, earlier))
 
-    assert "holds no CSV or JSON file" in described
-    assert saved == '{"v": 2, "id": 3, "result": {}}\n'
+    (folder,) = described.result.files
+    assert "holds no CSV or JSON file" in folder.reason
+    assert vars(saved.result) == {}
     assert "£11,992.00" in pdf_text(earlier)
 
 
@@ -1182,33 +1322,26 @@ def test_a_year_whose_exports_are_locked_away_leaves_no_figures_to_save(
     """
     history = _write(tmp_path, "raw.csv", GAIN)
     pdf = tmp_path / "report.pdf"
-    notes = tmp_path / "notes"
-    notes.mkdir()
-    describe, calculate, again, save = _lines(
-        ("describe", {"files": [history]}),
-        _calculate(history),
-        _calculate(history),
-        _save(2, pdf),
-    )
 
-    with _started("tests.service.offline", notes, tmp_path, tmp_path) as ask:
-        calculated = json.loads(ask(calculate))
+    with _service(tmp_path) as ask:
+        calculated = ask(_calculate(history))
         history.parent.chmod(0)
         try:
-            replies = [json.loads(ask(line)) for line in (describe, again, save)]
+            described = ask(("describe", {"files": [history]}))
+            stopped = ask(_calculate(history))
+            refused = ask(_save(1, pdf))
         finally:
             history.parent.chmod(0o700)
 
-    assert "result" in calculated
+    assert calculated.result
     assert not pdf.exists()
-    described, stopped, refused = replies
-    assert refused["stop"]["details"] == {"reason": "calculation"}
-    (file,) = described["result"]["files"]
-    assert file["path"] == str(history)
-    assert file["reason"]
-    assert stopped["stop"]["kind"] == "unusable_files"
-    (file,) = stopped["stop"]["details"]["files"]
-    assert file["path"] == str(history)
+    assert vars(refused.stop.details) == {"reason": "calculation"}
+    (file,) = described.result.files
+    assert file.path == str(history)
+    assert file.reason
+    assert stopped.stop.kind == "unusable_files"
+    (file,) = stopped.stop.details.files
+    assert file.path == str(history)
 
 
 def test_an_export_is_never_replaced_by_the_pdf(tmp_path: Path) -> None:

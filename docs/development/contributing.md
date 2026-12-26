@@ -154,7 +154,8 @@ files, and nothing in the core or the service may use `argparse`; a test checks 
 
 A refusal from the service names a row without its prices, amounts or description. When you print a
 row in an error message, use `str(transaction)`. If you print a row's cells yourself, check
-`is_row_detail_shown()` from `core/util.py` first.
+`is_row_detail_shown()` from `core/util.py` first. Keep a figure that explains the refusal, such as
+a price that cannot be right or two amounts that disagree: the user needs it to correct the row.
 
 Put a change in the module that owns its behaviour. Extract a new module only when one complete
 concern can move behind explicit inputs; do not split a file only to reduce its line count.
