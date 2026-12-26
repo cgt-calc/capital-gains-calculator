@@ -16,7 +16,7 @@ from pdfplumber.utils.exceptions import PdfminerException
 from cgt_calc.core.exceptions import ParsingError, UnexpectedColumnCountError
 from cgt_calc.core.model import ActionType, BrokerTransaction, CurrencyCode, Isin
 from cgt_calc.core.parsers.base_parsers import BaseDirParser, StandardCSVParser
-from cgt_calc.core.util import parse_decimal
+from cgt_calc.core.util import is_row_detail_shown, parse_decimal
 
 # PDF parser regexes. The note's date and action are not read: the CSV's trade
 # date and reference are used.
@@ -217,10 +217,10 @@ class HargreavesLansdownParser(
         description = row.get("Description", "")
         action_type = cls._determine_action_type(reference)
         if not action_type:
+            stated = f" (description: '{description}')" if is_row_detail_shown() else ""
             raise ParsingError(
                 file_path,
-                f"Unknown transaction type for reference '{reference}' "
-                f"(description: '{description}')",
+                f"Unknown transaction type for reference '{reference}'{stated}",
                 needs_update=True,
             )
 

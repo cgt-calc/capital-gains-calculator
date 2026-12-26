@@ -76,6 +76,7 @@ from .util import (
     approx_equal,
     display_str,
     indent_entry,
+    is_row_detail_shown,
     normalize_amount,
     round_decimal,
     strip_zeros,
@@ -2251,8 +2252,11 @@ class TransactionIngester:
                 # The row that raises is the day's last, which is often not the
                 # row that spent the money, so the day is what to name here.
                 msg += f" at the end of {transaction.date}"
-                msg += " after processing the following transactions:\n"
-                msg += "\n".join(indent_entry(entry) for entry in entries) + "\n"
+                if is_row_detail_shown():
+                    msg += " after processing the following transactions:\n"
+                    msg += "\n".join(indent_entry(entry) for entry in entries) + "\n"
+                else:
+                    msg += ". "
                 msg += (
                     "A negative balance usually means deposits or other transactions "
                     "are missing from your input files, so check that they cover each "

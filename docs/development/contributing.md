@@ -137,9 +137,24 @@ The calculation has two passes:
 - `__main__.py`, and `main.py` one folder up, only start it: `python -m cgt_calc.cli` and
     `python -m cgt_calc.main`.
 
-The command line uses the core, never the reverse. Within `cgt_calc`, a core module may import only
-from `core/` and from `resources/`, the bundled data files, and nothing in the core may use
-`argparse`; a test checks this.
+`cgt_calc/service/` lets a desktop app, which is in development, use the core. It is a separate
+program that reads requests from standard input and writes the answers to standard output, one JSON
+object a line. The app and the service are released together, so the format can change in any
+version: do not build another program on it.
+
+- `requests.py` holds the requests and turns refusals into data that the app can show. Raise its
+    `VERSION` when a request or an answer changes.
+- `options.py` gives the app's name for each command-line option that a message can mention. A new
+    option needs an entry here.
+- `__main__.py` runs the loop and keeps any other output away from the answers.
+
+The command line and the service use the core, never the reverse, and neither uses the other. Within
+`cgt_calc`, a core module may import only from `core/` and from `resources/`, the bundled data
+files, and nothing in the core or the service may use `argparse`; a test checks this.
+
+A refusal from the service names a row without its prices, amounts or description. When you print a
+row in an error message, use `str(transaction)`. If you print a row's cells yourself, check
+`is_row_detail_shown()` from `core/util.py` first.
 
 Put a change in the module that owns its behaviour. Extract a new module only when one complete
 concern can move behind explicit inputs; do not split a file only to reduce its line count.

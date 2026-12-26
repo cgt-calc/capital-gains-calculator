@@ -13,6 +13,7 @@ from .exceptions import CalculationError, CurrencyMismatchError
 from .util import (
     approx_equal,
     display_str,
+    is_row_detail_shown,
     luhn_check_digit,
     normalize_amount,
     round_decimal,
@@ -594,7 +595,11 @@ class BrokerTransaction:
         Two lines: the row, then the context it was read in. An error can
         list a row for every holding, and each line spent on one row is a
         line the next one is pushed down by.
+
+        Without `row_detail`, only the currency is left of the row's money,
+        and its description goes too.
         """
+        detail = is_row_detail_shown()
         what = [self.date.isoformat(), str(self.action)]
         if self.quantity is not None:
             what.append(display_str(self.quantity))
@@ -621,6 +626,8 @@ class BrokerTransaction:
             f"fees {display_str(fee)} {code}"
             for code, fee in sorted(self.foreign_fees.items())
         ]
+        if money and not detail:
+            money = [str(self.currency)]
 
         headline = " ".join(what)
         if money:
@@ -633,7 +640,7 @@ class BrokerTransaction:
         # they read as one phrase. The one comma left is the break that
         # matters, from what the row is to where it was read from.
         what_it_is = self.broker
-        if self.description and self.description != self.symbol:
+        if detail and self.description and self.description != self.symbol:
             what_it_is += f' "{self.description}"'
         if self.isin is not None:
             what_it_is += f" (ISIN {self.isin})"
@@ -899,6 +906,15 @@ class CapitalGainsReport:
     # Whether the income of this report, in a window still running, lacks an
     # ERI figure the run has no row for. No PDF is written then either.
     eri_missing: bool = False
+
+    @property
+    def is_fund_income_final(self) -> bool:
+        """Whether every ERI figure is known at its final rate.
+
+        No PDF is written until it is: that is the record to file with a
+        return.
+        """
+        return not self.eri_missing and self.eri_estimated_until is None
 
     def period_label(self) -> str | None:
         """Label for a custom reporting period, None for a full tax year."""
