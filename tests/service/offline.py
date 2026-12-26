@@ -17,6 +17,10 @@ Environment variables bring about what a request cannot:
   the command line's --eri-raw-file. No request can name one yet.
 - `CGT_TEST_NO_EXEMPT_AMOUNTS`: no tax year has a known exempt amount, as a new
   year has none until cgt-calc is updated.
+- `CGT_TEST_DOWNLOAD`: this file is still being downloaded. When the core starts
+  to read it, the browser puts the whole file, `<name>.part`, in its place.
+- `CGT_TEST_DOWNLOAD_REPLACED`: the user puts another file in its place once the
+  core has read it.
 """
 
 from __future__ import annotations
@@ -40,7 +44,7 @@ from cgt_calc import core
 from cgt_calc.core.const import CAPITAL_GAIN_ALLOWANCES
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 
 def _bug(_files: Sequence[Path]) -> Never:
@@ -60,6 +64,23 @@ def _bug(_files: Sequence[Path]) -> Never:
 
 def _lost_file(files: Sequence[Path]) -> Never:
     raise OSError(errno.EACCES, os.environ["CGT_TEST_LOST_FILE"], str(files[0]))
+
+
+def _during_a_download[Given, Read](
+    read: Callable[[Given], Read], files_in: Callable[[Given], Sequence[Path]]
+) -> Callable[[Given], Read]:
+    file = Path(os.environ["CGT_TEST_DOWNLOAD"])
+
+    def read_meanwhile(given: Given) -> Read:
+        if file not in files_in(given):
+            return read(given)
+        file.with_name(f"{file.name}.part").replace(file)
+        found = read(given)
+        if "CGT_TEST_DOWNLOAD_REPLACED" in os.environ:
+            file.write_text("another file", encoding="utf-8")
+        return found
+
+    return read_meanwhile
 
 
 def main() -> None:
@@ -91,6 +112,10 @@ def main() -> None:
         mock.patch.object(core, "CalculationRequest", with_funds).start()
     if "CGT_TEST_NO_EXEMPT_AMOUNTS" in os.environ:
         CAPITAL_GAIN_ALLOWANCES.clear()
+    if "CGT_TEST_DOWNLOAD" in os.environ:
+        load = _during_a_download(core.load, lambda request: request.inputs)
+        inspect = _during_a_download(core.inspect, lambda files: files)
+        mock.patch.multiple(core, load=load, inspect=inspect).start()
     runpy.run_module("cgt_calc.service", run_name="__main__", alter_sys=True)
 
 

@@ -84,6 +84,14 @@ def _run(
     )
 
 
+def _lines(*requests: Request) -> list[str]:
+    """Write requests as the app sends them, numbered from 1."""
+    return [
+        json.dumps({"v": 2, "id": number, "do": do, "with": fields}, default=str)
+        for number, (do, fields) in enumerate(requests, 1)
+    ]
+
+
 def _ask(
     tmp_path: Path, *requests: Request, **environment: str
 ) -> list[SimpleNamespace]:
@@ -91,11 +99,7 @@ def _ask(
 
     Nothing is on the diagnostic stream, which has a line for each fault.
     """
-    lines = [
-        json.dumps({"v": 2, "id": number, "do": do, "with": fields}, default=str)
-        for number, (do, fields) in enumerate(requests, 1)
-    ]
-    result = _run(tmp_path, *lines, **environment)
+    result = _run(tmp_path, *_lines(*requests), **environment)
     assert result.stderr == ""
     return [
         json.loads(line, object_hook=lambda fields: SimpleNamespace(**fields))
@@ -440,13 +444,35 @@ def test_files_that_are_no_exports_are_each_given_with_the_reason(
 
     assert reply.stop.kind == "unusable_files"
     assert [vars(each) for each in reply.stop.details.files] == [
-        {"path": str(unknown), "reason": f"{unknown} is not recognised."},
+        {"path": str(unknown), "reason": f"{unknown.as_posix()} is not recognised."},
         {
             "path": str(empty),
-            "reason": f"{empty} is empty, so cgt-calc cannot tell which broker it is "
-            "from.",
+            "reason": f"{empty.as_posix()} is empty, so cgt-calc cannot tell which "
+            "broker it is from.",
         },
     ]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="Windows and an administrator open the locked file",
+)
+def test_a_file_that_cannot_be_opened_is_given_with_the_reason(tmp_path: Path) -> None:
+    """The service looks for a summary before the core says what each file is.
+
+    Opening a pipe would wait for a program to write to it.
+    """
+    locked = _write(tmp_path, "locked.csv", GAIN)
+    locked.chmod(0)
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    request = {"v": 2, "id": 1, "do": "describe", "with": {"files": [locked, pipe]}}
+
+    with _started("tests.service.offline", tmp_path, tmp_path, tmp_path) as ask:
+        reply = ask(json.dumps(request, default=str))
+
+    assert "Permission denied" in reply
+    assert "can be read only once" in reply
 
 
 def test_an_export_moved_away_is_named_as_the_file_it_was(tmp_path: Path) -> None:
@@ -936,27 +962,29 @@ def test_the_pdf_has_the_figures_of_the_calculation_it_is_asked_for(
     assert {path for path in written if not path.startswith("lookups/")} == {pdf.name}
 
 
-def test_a_pdf_is_saved_though_an_export_has_been_moved_away(tmp_path: Path) -> None:
-    """The figures are kept, so the export is not needed again.
+def test_a_pdf_is_saved_though_the_exports_have_been_moved_away(tmp_path: Path) -> None:
+    """The figures are kept, so the exports are not needed again.
 
-    The PDF replaces an earlier one, which is compared with the exports.
+    The PDF replaces an earlier one, which is compared with the exports and with
+    the files beside a Hargreaves Lansdown summary.
     """
     history = _write(tmp_path, "raw.csv", GAIN)
+    summary, _ = _hl_exports(tmp_path)
     pdf = tmp_path / "report.pdf"
     pdf.write_bytes(b"an earlier report")
     notes = tmp_path / "notes"
     notes.mkdir()
-    asked = [
-        json.dumps({"v": 2, "id": number, "do": do, "with": fields}, default=str)
-        for number, (do, fields) in enumerate((_calculate(history), _save(1, pdf)), 1)
-    ]
+    describe, calculate, save = _lines(
+        ("describe", {"files": [summary]}), _calculate(history), _save(2, pdf)
+    )
 
     with _started("tests.service.offline", notes, tmp_path, tmp_path) as ask:
-        ask(asked[0])
-        history.unlink()
-        reply = ask(asked[1])
+        ask(describe)
+        ask(calculate)
+        history.parent.rename(tmp_path / "elsewhere")
+        reply = ask(save)
 
-    assert reply == '{"v": 2, "id": 2, "result": {}}\n'
+    assert reply == '{"v": 2, "id": 3, "result": {}}\n'
     assert "£11,992.00" in pdf_text(pdf)
 
 
@@ -998,47 +1026,198 @@ def test_an_export_added_after_the_calculation_is_not_replaced_either(
 ) -> None:
     """The figures on screen can be from before the user added an account.
 
-    The calculation with that account stops, as nothing pays for this purchase.
+    The calculation with that account stops while the core reads the exports: it
+    reads a RAW file last, and this one is broken.
     """
     history = tmp_path / "raw.csv"
     history.write_text("\n".join(GAIN), encoding="utf-8")
     summary, note = _hl_exports(tmp_path)
-    summary.write_text(HL_CSV_HEADER + BUY_ROW, encoding="windows-1252")
+    broken = _write(tmp_path, "broken.csv", [RAW_HEADER, "2023-05-02,BUY,ACME"])
+    content = note.read_bytes()
+    added: dict[str, Request] = {
+        "describe": ("describe", {"files": [summary]}),
+        "calculate": _calculate(summary, broken, year=2025),
+    }
+
+    first, second, refused = _ask(
+        tmp_path, _calculate(history), added[request_name], _save(1, note)
+    )
+
+    assert vars(first).keys() == {"v", "id", "result"}
+    if request_name == "calculate":
+        assert second.stop.details.path == str(broken)
+    assert vars(refused.stop.details) == {"reason": "export"}
+    assert note.read_bytes() == content
+
+
+def test_an_export_in_a_folder_is_not_replaced_through_a_link(tmp_path: Path) -> None:
+    """The request names the folder, and the core reads the exports in it.
+
+    An earlier report beside them is not one, so it can be replaced.
+    """
+    history = _write(tmp_path, "raw.csv", GAIN)
+    link = tmp_path / "link.pdf"
+    link.hardlink_to(history)
+    content = history.read_bytes()
+    earlier = history.parent / "report.pdf"
+    earlier.write_bytes(b"an earlier report")
+
+    _, refused, saved = _ask(
+        tmp_path, _calculate(history.parent), _save(1, link), _save(1, earlier)
+    )
+
+    assert vars(refused.stop.details) == {"reason": "export"}
+    assert history.read_bytes() == content
+    assert vars(saved.result) == {}
+    assert "£11,992.00" in pdf_text(earlier)
+
+
+def test_a_contract_note_renamed_after_it_was_read_is_not_replaced(
+    tmp_path: Path,
+) -> None:
+    """The user can tidy up the folder while the figures are on screen."""
+    summary, note = _hl_exports(tmp_path)
+    content = note.read_bytes()
+    renamed = note.with_name("January.pdf")
+    link = tmp_path / "link.pdf"
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    calculate, *saves = _lines(
+        _calculate(summary, year=2025), _save(1, renamed), _save(1, link)
+    )
+
+    with _started("tests.service.offline", notes, tmp_path, tmp_path) as ask:
+        calculated = json.loads(ask(calculate))
+        note.rename(renamed)
+        link.hardlink_to(renamed)
+        replies = [json.loads(ask(save)) for save in saves]
+
+    assert "result" in calculated
+    assert renamed.read_bytes() == content
+    reasons = [reply["stop"]["details"] for reply in replies]
+    assert reasons == [{"reason": "export"}] * 2
+
+
+@pytest.mark.parametrize("request_name", ["describe", "calculate"])
+@pytest.mark.parametrize(
+    "then",
+    [
+        pytest.param({}, id="then left there"),
+        pytest.param({"CGT_TEST_DOWNLOAD_REPLACED": "1"}, id="then replaced"),
+    ],
+)
+def test_a_contract_note_beside_a_summary_that_was_downloading_is_not_replaced(
+    tmp_path: Path, request_name: str, then: dict[str, str]
+) -> None:
+    """The service finds an empty file, and the core a moment later a summary.
+
+    Once replaced, the summary was never there when the service looked.
+    """
+    history = tmp_path / "raw.csv"
+    history.write_text("\n".join(GAIN), encoding="utf-8")
+    summary, note = _hl_exports(tmp_path)
+    summary.rename(summary.with_name("hl.csv.part"))
+    summary.touch()
     content = note.read_bytes()
     added: dict[str, Request] = {
         "describe": ("describe", {"files": [summary]}),
         "calculate": _calculate(summary, year=2025),
     }
 
-    first, _, refused = _ask(
-        tmp_path, _calculate(history), added[request_name], _save(1, note)
+    _, read, refused = _ask(
+        tmp_path,
+        _calculate(history),
+        added[request_name],
+        _save(1, note),
+        CGT_TEST_DOWNLOAD=str(summary),
+        **then,
     )
 
-    assert vars(first).keys() == {"v", "id", "result"}
-    assert vars(refused.stop.details) == {"reason": "export"}
+    # The core did read the note, which the purchase needs and which names VHVG.
+    if request_name == "describe":
+        assert [described.transactions for described in read.result.files] == [2]
+    else:
+        assert [holding.symbol for holding in read.result.holdings] == ["VHVG"]
     assert note.read_bytes() == content
-
-
-def test_an_export_in_a_folder_is_not_replaced_through_a_link(tmp_path: Path) -> None:
-    """The request names the folder, and the core reads what is in it."""
-    history = _write(tmp_path, "raw.csv", GAIN)
-    link = tmp_path / "link.pdf"
-    link.hardlink_to(history)
-    content = history.read_bytes()
-
-    _, refused = _ask(tmp_path, _calculate(history.parent), _save(1, link))
-
     assert vars(refused.stop.details) == {"reason": "export"}
-    assert history.read_bytes() == content
+
+
+def test_a_report_in_a_folder_added_before_its_export_is_replaced(
+    tmp_path: Path,
+) -> None:
+    """A folder with no export in it is not one itself."""
+    earlier = tmp_path / "exports" / "report.pdf"
+    earlier.parent.mkdir()
+    earlier.write_bytes(b"an earlier report")
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    describe, calculate, save = _lines(
+        ("describe", {"files": [earlier.parent]}),
+        _calculate(earlier.parent),
+        _save(2, earlier),
+    )
+
+    with _started("tests.service.offline", notes, tmp_path, tmp_path) as ask:
+        described = ask(describe)
+        _write(tmp_path, "raw.csv", GAIN)
+        ask(calculate)
+        saved = ask(save)
+
+    assert "holds no CSV or JSON file" in described
+    assert saved == '{"v": 2, "id": 3, "result": {}}\n'
+    assert "£11,992.00" in pdf_text(earlier)
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="Windows and an administrator open the locked folder",
+)
+def test_a_year_whose_exports_are_locked_away_leaves_no_figures_to_save(
+    tmp_path: Path,
+) -> None:
+    """The service looks at the exports itself, and that must not stop it first.
+
+    Python 3.12 and 3.13 raise an error for a file in a locked folder where 3.14
+    says that there is none.
+    """
+    history = _write(tmp_path, "raw.csv", GAIN)
+    pdf = tmp_path / "report.pdf"
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    describe, calculate, again, save = _lines(
+        ("describe", {"files": [history]}),
+        _calculate(history),
+        _calculate(history),
+        _save(2, pdf),
+    )
+
+    with _started("tests.service.offline", notes, tmp_path, tmp_path) as ask:
+        calculated = json.loads(ask(calculate))
+        history.parent.chmod(0)
+        try:
+            replies = [json.loads(ask(line)) for line in (describe, again, save)]
+        finally:
+            history.parent.chmod(0o700)
+
+    assert "result" in calculated
+    assert not pdf.exists()
+    described, stopped, refused = replies
+    assert refused["stop"]["details"] == {"reason": "calculation"}
+    (file,) = described["result"]["files"]
+    assert file["path"] == str(history)
+    assert file["reason"]
+    assert stopped["stop"]["kind"] == "unusable_files"
+    (file,) = stopped["stop"]["details"]["files"]
+    assert file["path"] == str(history)
 
 
 def test_an_export_is_never_replaced_by_the_pdf(tmp_path: Path) -> None:
     """The core reads the contract note beside a summary, which no request names.
 
-    A link to an export is the export under another name. Any other PDF in the
-    same folder is accepted, as is the one an earlier save left there. A note's
-    name can end in .PDF, which is the same file as .pdf on macOS and Windows;
-    the link stands for that here.
+    A link to an export is the export under another name. A note's name can end
+    in .PDF, which is the same file as .pdf on macOS and Windows; the link stands
+    for that here. Any PDF beside the summary could be a note, so a report can be
+    saved there under a new name but not replaced.
     """
     summary, note = _hl_exports(tmp_path)
     capitals = summary.parent / "B302087055_BOUGHT_Vanguard.PDF"
@@ -1055,18 +1234,18 @@ def test_an_export_is_never_replaced_by_the_pdf(tmp_path: Path) -> None:
         soft_link = tmp_path / "soft.pdf"
         soft_link.symlink_to(note)
         protected.append(soft_link)
-    earlier = summary.parent / "Backup report_2025.pdf"
-    earlier.write_bytes(b"an earlier report")
+    report = summary.parent / "report.pdf"
+    protected.append(report)
 
     _, saved, *replies = _ask(
         tmp_path,
         _calculate(summary, year=2025),
-        _save(1, earlier),
+        _save(1, report),
         *(_save(1, path) for path in protected),
     )
 
     assert vars(saved.result) == {}
-    assert earlier.read_bytes().startswith(b"%PDF")
+    assert report.read_bytes().startswith(b"%PDF")
     assert len(replies) == len(protected)
     for reply in replies:
         assert reply.stop.kind == "pdf"

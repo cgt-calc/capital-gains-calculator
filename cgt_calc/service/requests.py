@@ -8,15 +8,16 @@ text, because JavaScript reads a JSON number as a float.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 import datetime as dt
 from decimal import Decimal
+from itertools import chain
 import json
 import logging
 from pathlib import Path, PurePath
 import traceback
-from typing import TYPE_CHECKING, Final, override
+from typing import TYPE_CHECKING, Final, NamedTuple, override
 
 from cgt_calc import core
 from cgt_calc.core.exceptions import (
@@ -28,6 +29,8 @@ from cgt_calc.core.exceptions import (
     ParsingError,
     UnclassifiedGiftError,
 )
+from cgt_calc.core.parsers.hl import HargreavesLansdownParser
+from cgt_calc.core.parsers.recognise import Recognised, files_of, recognise_file
 from cgt_calc.core.render_pdf import render_pdf
 from cgt_calc.core.report_view import build_report_view
 from cgt_calc.core.tax_estimate import estimate_tax
@@ -36,7 +39,7 @@ from cgt_calc.core.util import row_detail
 from .options import options_in
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable
+    from collections.abc import Callable, Generator, Iterable, Sequence
     from typing import TextIO
 
     from cgt_calc.core.model import BrokerTransaction, CapitalGainsReport
@@ -64,15 +67,36 @@ class KeptReport:
     report: CapitalGainsReport
 
 
-def _files_of(given: Path) -> Iterable[Path]:
-    """List every file the core can read when it is given one path."""
-    if given.is_dir():
-        return given.iterdir()
-    # A Hargreaves Lansdown summary's contract notes are read from its folder,
-    # although no request names them. The core finds a note by its first letter,
-    # digits and underscore.
-    notes = given.parent.glob("[BS][0-9]*_*.pdf", case_sensitive=False)
-    return (given, *notes)
+class _State(NamedTuple):
+    """What an export is at one moment, to compare with another."""
+
+    is_summary: bool = False
+    size: int | None = None
+    modified: int | None = None
+
+
+def _state(file: Path) -> _State:
+    # The core says what is wrong with a file it cannot open.
+    with suppress(OSError):
+        if file.is_file():
+            # Before the file is read, so a change from here on shows later.
+            stat = file.stat()
+            found = recognise_file(file, file, [HargreavesLansdownParser])
+            is_summary = isinstance(found, Recognised)
+            return _State(is_summary, stat.st_size, stat.st_mtime_ns)
+    return _State()
+
+
+def _states(inputs: Iterable[Path]) -> dict[Path, _State]:
+    """Look at each export a request stands for."""
+    states: dict[Path, _State] = {}
+    for given in inputs:
+        files: list[tuple[Path, str | None]] = [(given, None)]
+        # Python 3.12 and 3.13 raise this in a folder that cannot be searched.
+        with suppress(OSError):
+            files = files_of(given)
+        states |= {file: _state(file) for file, problem in files if problem is None}
+    return states
 
 
 @dataclass
@@ -84,17 +108,41 @@ class Service:
     # The latest report of each tax year. The app calculates every year in turn,
     # so the last one calculated is often not the one on screen.
     reports: dict[int, KeptReport] = field(default_factory=dict)
-    # Every path a request has named. A user can add files while the figures on
+    # Every export in a request so far. A user can add files while the figures on
     # screen are from before, so a report's own files are not enough.
     exports: set[Path] = field(default_factory=set)
+    # The core reads the contract notes beside a Hargreaves Lansdown summary,
+    # although no request names them. The user can rename one at any time, so
+    # every file in these folders counts as an export.
+    note_folders: set[Path] = field(default_factory=set)
     yahoo_folder_set: bool = False
+
+    @contextmanager
+    def protecting(self, inputs: Sequence[Path]) -> Generator[None]:
+        """Let no PDF replace an export that the core reads meanwhile.
+
+        The core looks for itself at what a file is. One that changes meanwhile,
+        such as a download that finishes, can have been a summary when it did.
+        """
+        before = _states(inputs)
+        try:
+            yield
+        finally:
+            after = _states(inputs)
+            for file, state in before.items() | after.items():
+                self.exports.add(file)
+                if state.is_summary or before.get(file) != after.get(file):
+                    self.note_folders.add(file.parent)
 
     def could_be_export(self, path: Path) -> bool:
         """Tell whether a file could be one of the exports, by whatever name."""
-        return path.exists() and any(
+        if not path.exists():
+            return False
+        folders = [folder for folder in self.note_folders if folder.is_dir()]
+        beside = chain.from_iterable(folder.iterdir() for folder in folders)
+        return any(
             path.samefile(export)
-            for given in self.exports
-            for export in _files_of(given)
+            for export in chain(self.exports, beside)
             if export.exists()
         )
 
@@ -190,11 +238,12 @@ def hello(_service: Service, call: Call) -> dict[str, object]:
 def describe(service: Service, call: Call) -> dict[str, object]:
     """Say what each file is. A calculation can still refuse one with no `reason`."""
     files = _paths(_take_fields(call.given, {"files"})["files"])
-    service.exports.update(files)
+    with service.protecting(files):
+        inspected = core.inspect(files)
     return {
         "files": [
             {**vars(described), "options": options_in(described.reason or "")}
-            for described in core.inspect(files)
+            for described in inspected
         ]
     }
 
@@ -219,8 +268,8 @@ def calculate(service: Service, call: Call) -> dict[str, object]:
     if not isinstance(tax_year, int):
         raise TypeError("The tax year must be a whole number")
     income = Decimal(str(given["income"])) if "income" in given else None
-    service.exports.update(files)
-    # Dropped first, so a refusal leaves no earlier figures to save.
+    # Dropped before any file is looked at, so that whatever goes wrong with one
+    # leaves no earlier figures to save.
     service.reports.pop(tax_year, None)
     if not service.yahoo_folder_set:
         # Imported here because it loads pandas. Despite its name, this moves
@@ -237,7 +286,9 @@ def calculate(service: Service, call: Call) -> dict[str, object]:
             isin_translation_file=service.lookups_folder / "isin_translation.csv",
             spin_offs_file=service.list_folder / "spin_offs.csv",
         )
-        report = core.calculate(core.prepare(request, core.load(request)))
+        with service.protecting(files):
+            loaded = core.load(request)
+        report = core.calculate(core.prepare(request, loaded))
         tax = estimate_tax(report, income)
         view = build_report_view(report)
     service.reports[tax_year] = KeptReport(call.number, report)
