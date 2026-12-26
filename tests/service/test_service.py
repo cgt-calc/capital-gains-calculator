@@ -1053,6 +1053,11 @@ def test_an_app_of_another_version_is_told_so_and_nothing_is_run(
 
 # ===== saving =====
 
+NO_LONGER_HELD = (
+    "These figures can no longer be saved. Calculate the tax year again, then save "
+    "the PDF."
+)
+
 
 def test_the_pdf_has_the_figures_of_the_calculation_it_is_asked_for(
     tmp_path: Path,
@@ -1090,6 +1095,7 @@ def test_the_pdf_has_the_figures_of_the_calculation_it_is_asked_for(
     assert "£11,992.00" in earlier
     for reply in refused:
         assert reply.stop.kind == "pdf"
+        assert reply.stop.message == NO_LONGER_HELD
         assert vars(reply.stop.details) == {"reason": "calculation"}
     written = _files(tmp_path) - before
     assert {path for path in written if not path.startswith("lookups/")} == {pdf.name}
@@ -1118,6 +1124,7 @@ def test_a_new_service_does_not_take_an_earlier_ones_calculation_for_its_own(
 
     calculated, refused = map(json.loads, result.stdout.splitlines())
     assert "result" in calculated
+    assert refused["stop"]["message"] == NO_LONGER_HELD
     assert refused["stop"]["details"] == {"reason": "calculation"}
     assert not pdf.exists()
 

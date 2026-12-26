@@ -366,10 +366,12 @@ def save_pdf(service: Service, call: Call) -> dict[str, object]:
         None,
     )
     if kept is None:
+        # The year may have no newer figures: its new calculation can have stopped, or
+        # an earlier service made these.
         raise PdfRefusedError(
             "calculation",
-            "These figures have been replaced since they were calculated. Look at "
-            "the tax year's new figures, then save the PDF again.",
+            "These figures can no longer be saved. Calculate the tax year again, then "
+            "save the PDF.",
         )
     if not kept.report.is_fund_income_final:
         raise PdfRefusedError(
