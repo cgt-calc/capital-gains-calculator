@@ -30,6 +30,7 @@ BGF
 BGIF
 blackrock
 BlackRock's
+BLE001
 Broadcom
 BrokerTransaction
 BSF
@@ -98,6 +99,7 @@ colorama
 colorama's
 ConnectionError
 ConsoleUI
+ContextVar
 CRLF
 combinatorially
 csv
@@ -266,6 +268,7 @@ Podman
 prek
 presplit
 py
+PyInstaller
 pyproject
 pytest
 python3
