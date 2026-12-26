@@ -1022,8 +1022,8 @@ def test_an_app_of_another_version_is_told_so_and_nothing_is_run(
 ) -> None:
     """The first version answered `hello` alike, so only the number tells them apart.
 
-    A calculation that stops leaves no figures of its year to save, so the figures
-    from before show that the refused one was not run.
+    A calculation that stops at a broken file leaves no figures of its year to save,
+    so the figures from before show that the refused one was not run.
     """
     asked = {"files": [str(_write(tmp_path, "raw.csv", GAIN))], "tax_year": 2023}
     broken = {**asked, "files": [str(_write(tmp_path, "broken.csv", ["a,b"]))]}
@@ -1059,10 +1059,10 @@ def test_the_pdf_has_the_figures_of_the_calculation_it_is_asked_for(
 ) -> None:
     """The app calculates every year, so the last one is often not on screen.
 
-    Calculating a year again, or a stop, leaves nothing of the year to save. An
-    income that was mistyped does not count, because no file is read. A PDF saved
-    earlier can be replaced. It is the only file written outside the folder of
-    lookups.
+    Calculating a year again leaves none of its earlier figures to save, even if it
+    stops at a broken file. A mistyped income stops it before `core.load`, and the
+    earlier figures stay. A PDF saved earlier can be replaced. It is the only file
+    written outside the folder of lookups.
     """
     history = _write(tmp_path, "raw.csv", GAIN)
     other = _write(tmp_path, "other.csv", [RAW_HEADER, PAID_IN])
