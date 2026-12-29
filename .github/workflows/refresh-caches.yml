@@ -1,0 +1,125 @@
+name: Refresh caches
+
+# Pull requests and the merge queue can restore caches saved on main, but not
+# each other's. This saves them on main under the keys the CI jobs look up,
+# when a file that decides a key or the cached content changes. Keep the jobs,
+# Python versions and systems below in step with ci.yml.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".pre-commit-config.yaml"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/actions/install-deps/**"
+      - ".github/actions/prek-cache/**"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/refresh-caches.yml"
+
+permissions:
+  contents: read
+
+# Several dependency updates often merge within minutes. Only the caches of
+# the last one are used, and each full set takes over 1 GB.
+concurrency:
+  group: refresh-caches-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  uv:
+    name: Cache for ${{ matrix.job }} (Python ${{ matrix.python-version }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [tests]
+        os: [ubuntu-latest]
+        python-version: ["3.12", "3.13", "3.14"]
+        include:
+          - job: tests
+            os: macos-latest
+            python-version: "3.14"
+          - job: tests
+            os: windows-latest
+            python-version: "3.14"
+          - job: pre-commit
+            os: ubuntu-latest
+            python-version: "3.12"
+          - job: package
+            os: ubuntu-latest
+            python-version: "3.12"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare and install deps
+        uses: ./.github/actions/install-deps
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache-job: ${{ matrix.job }}
+
+      - name: Setup prek cache
+        if: matrix.job == 'pre-commit'
+        uses: ./.github/actions/prek-cache
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Download prek and its hooks
+        if: matrix.job == 'pre-commit'
+        run: uvx prek prepare-hooks
+
+      - name: Download what the package smoke test installs
+        if: matrix.job == 'package'
+        run: |
+          uv build
+          uv run --isolated --no-project --with ./dist/*.whl -- cgt-calc --help
+
+  markdown-link-check:
+    name: Cache for markdown-link-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.12"
+          cache-suffix: ${{ github.job }}
+
+      - name: Install the link checker
+        run: uv sync --only-group links
+
+  docker-build:
+    name: Cache for docker-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history and tags, from which the image's build takes its
+          # version.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image into the layer cache
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          outputs: type=cacheonly
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

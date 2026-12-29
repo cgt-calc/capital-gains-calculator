@@ -16,6 +16,9 @@ Publishing a pre-release does not change cgt-calc.uk. Each deployment to cgt-cal
 the `docs` environment, which requires a reviewer, so the deploy job waits until one approves it in
 the workflow run.
 
+A push to `main` runs only one test job, because the merge queue has already tested the same commit.
+To run every check on `main` before a release, open **Actions → CI → Run workflow**.
+
 ## Fix the released docs without a release
 
 The docs on `main` are published to [next.cgt-calc.uk](https://next.cgt-calc.uk/). To correct the

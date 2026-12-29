@@ -1,8 +1,11 @@
 codecov:
   notify:
-    # Wait for every job that measures coverage (Ubuntu on 3.13 and
-    # 3.14, macOS, Windows and Docker) before setting statuses, so they
-    # aren't computed from partial coverage.
+    # A complete pull request or merge queue run sends five coverage
+    # reports (Ubuntu on 3.13 and 3.14, macOS, Windows and Docker). Wait
+    # for that many before setting statuses, so they are less likely to be
+    # computed from partial coverage. The push to main sends a second
+    # Ubuntu 3.14 report for the same commit, so five reports do not
+    # guarantee that every platform sent one.
     after_n_builds: 5
 
 # Off: the coverage-comment workflow posts the PR comment instead.
