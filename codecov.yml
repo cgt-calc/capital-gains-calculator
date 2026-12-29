@@ -2,7 +2,8 @@ codecov:
   notify:
     # Wait for every job that measures coverage (Ubuntu on 3.13 and
     # 3.14, macOS, Windows and Docker) before setting statuses, so they
-    # aren't computed from partial coverage.
+    # aren't computed from partial coverage. The merge queue sends all five
+    # for a commit; the push to main sends one more for the same commit.
     after_n_builds: 5
 
 # Off: the coverage-comment workflow posts the PR comment instead.

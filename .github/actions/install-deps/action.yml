@@ -4,6 +4,10 @@ inputs:
   python-version:
     description: "Python version to set up"
     required: true
+  cache-job:
+    description: "Job whose uv cache to use, by default the calling job"
+    required: false
+    default: ${{ github.job }}
 
 runs:
   using: "composite"
@@ -15,7 +19,7 @@ runs:
         python-version: ${{ inputs.python-version }}
         # Different jobs on the same Python version still compute the
         # same key and race to save it, so add the job name too.
-        cache-suffix: ${{ github.job }}
+        cache-suffix: ${{ inputs.cache-job }}
 
     - name: Install dependencies with uv
       shell: bash

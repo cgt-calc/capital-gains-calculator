@@ -1,11 +1,16 @@
 name: CI
 
+# main moves to the exact commit the merge queue tested, so a push to it runs
+# only the coverage job. refresh-caches.yml saves the caches other runs restore
+# from main. Run the workflow by hand for every job, for example before a
+# release when the queue's macOS job got no machine.
 on:
   push:
     branches:
       - main
   pull_request:
   merge_group:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,6 +21,7 @@ env:
 jobs:
   pre-commit:
     name: Pre-commit
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -42,6 +48,7 @@ jobs:
 
   tests:
     name: Tests (Python ${{ matrix.python-version }}, ${{ matrix.os }})
+    if: github.event_name != 'push'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -57,9 +64,9 @@ jobs:
             python-version: "3.14"
           - os: windows-latest
             python-version: "3.14"
-    env:
+    env: &test-env
       UV_PYTHON: ${{ matrix.python-version }}
-    steps:
+    steps: &test-steps
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,6 +76,7 @@ jobs:
         uses: ./.github/actions/install-deps
         with:
           python-version: ${{ matrix.python-version }}
+          cache-job: tests
 
       - name: Run pytest
         env:
@@ -104,8 +112,24 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
 
+  # Codecov accepts the queue's reports for a base commit, but its docs list a
+  # branch only by the uploads made on it. This upload keeps main's coverage,
+  # which the README badge shows, up to date.
+  main-coverage:
+    name: Coverage on main
+    if: github.event_name == 'push'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.14"]
+    env: *test-env
+    steps: *test-steps
+
   package:
     name: Package smoke test
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -185,6 +209,7 @@ jobs:
 
   markdown-link-check:
     name: Markdown link check
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -222,6 +247,7 @@ jobs:
 
   docker-build:
     name: Docker build
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -267,7 +293,8 @@ jobs:
           tags: local/cgt-calc:test
           load: true
           cache-from: type=gha
-          # Only main writes the layer cache. Every run can read main's
+          # Only main writes the layer cache, here in a run started by hand
+          # and otherwise in refresh-caches.yml. Every run can read main's
           # entries, but ones written from a pull request or the merge
           # queue are of little or no use to later runs and fill the
           # repository's 10 GB cache limit.
