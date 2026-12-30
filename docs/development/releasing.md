@@ -12,7 +12,7 @@ GitHub Actions will automatically:
     [Trusted Publisher](https://docs.pypi.org/trusted-publishers/) on PyPI
 4. Build the docs from the release tag and publish them to [cgt-calc.uk](https://cgt-calc.uk/)
 
-Publishing a pre-release does not change cgt-calc.uk. Each deployment to cgt-calc.uk goes through
+Publishing a pre-release leaves cgt-calc.uk as it is. Each deployment to cgt-calc.uk goes through
 the `docs` environment, which requires a reviewer, so the deploy job waits until one approves it in
 the workflow run.
 
