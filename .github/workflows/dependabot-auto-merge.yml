@@ -49,9 +49,12 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token }}
 
+      # docs-preview changes what reviewers see, so its updates are merged by
+      # hand. Dependabot adds the action's folder to the name.
       - name: Enable auto-merge
         if: >-
-          steps.eligibility.outputs.eligible == 'true' && (
+          steps.eligibility.outputs.eligible == 'true' &&
+          !contains(steps.metadata.outputs.dependency-names, 'KapJI/docs-preview') && (
           steps.metadata.outputs.package-ecosystem == 'github-actions' ||
           steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
           steps.metadata.outputs.update-type == 'version-update:semver-patch')
