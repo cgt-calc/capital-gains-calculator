@@ -37,7 +37,7 @@ jobs:
         uses: ./.github/actions/build-docs
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-          # Built like next.cgt-calc.uk, which the preview is compared with.
+          # Built like next.cgt-calc.uk, so that their digests can be compared.
           next: "true"
 
       # preview-docs.yml compares this digest with main's, so it must describe
@@ -76,6 +76,11 @@ jobs:
         with:
           old: site
           new: ${{ runner.temp }}/marked
+
+      # When the job ends, the post step of the first build reads the shared
+      # action from the workspace again, and must find the same version.
+      - name: Switch back to the pull request
+        run: git checkout --force --detach "${GITHUB_SHA}"
 
       - name: Warn about missing marks
         if: steps.compare.outcome != 'success'

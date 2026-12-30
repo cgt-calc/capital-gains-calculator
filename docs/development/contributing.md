@@ -92,9 +92,9 @@ narrow and a wide screen.
     not released yet. It is updated after each change to the docs on `main`. A banner on every page
     says that the version is unreleased, and search engines are asked not to index the site.
 - A pull request that changes the rendered docs gets a preview, built like next.cgt-calc.uk. A
-    comment on the pull request links to it. The preview shows added text in green and removed text
-    in red. In the header, use the arrows to move between changes, open the list of changed pages,
-    or turn off **Changes** to see the page as it will be published.
+    comment on the pull request links to it. On pages that already existed, added text is green and
+    removed text is red. The header lists the changed and new pages, but not the removed ones. Turn
+    off the switch beside the list to see the pages as they will be published.
 
 A docs change merged to `main` therefore reaches cgt-calc.uk with the next release. Maintainers can
 publish a fix to the released docs sooner, as described in
