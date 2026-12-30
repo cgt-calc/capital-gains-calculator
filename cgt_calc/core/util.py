@@ -93,6 +93,31 @@ def normalize_amount(amount: Decimal) -> Decimal:
     return round_decimal(amount, 10)
 
 
+# Whether messages print a row's figures, the innermost setting last. One value
+# for the process, not a `ContextVar`, whose default a new thread could see.
+_row_detail = [True]
+
+
+@contextmanager
+def row_detail(*, shown: bool) -> Generator[None]:
+    """Choose whether messages print a row's money, description and cells.
+
+    They do unless a caller says otherwise: the command line's user checks the
+    figures against their export. The desktop app needs only to know which row
+    a message is about.
+    """
+    _row_detail.append(shown)
+    try:
+        yield
+    finally:
+        _row_detail.pop()
+
+
+def is_row_detail_shown() -> bool:
+    """Tell whether a message may print a row's money, description and cells."""
+    return _row_detail[-1]
+
+
 def indent_entry(entry: object) -> str:
     """Indent every line of one item in a message that lists several.
 

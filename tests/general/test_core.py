@@ -28,6 +28,12 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 THIS_YEAR = dt.datetime.now().year
 RAW_HEADER = "date,action,symbol,quantity,price,fees,currency\n"
 PAID_IN = "2023-04-10,TRANSFER,,1,2000,0,GBP"
+# What each part of cgt_calc may import from it, "" being the package itself.
+MAY_IMPORT = {
+    "core": {"", "core", "resources"},
+    "service": {"", "core", "resources", "service"},
+    "cli": {"", "core", "resources", "cli", "version"},
+}
 
 
 def _source(module: str) -> Path | None:
@@ -55,23 +61,39 @@ def _imported(module: str, source: Path) -> set[str]:
     return names
 
 
-def _outside_the_core(name: str) -> bool:
-    """Say whether the core must not import this name.
+def _must_not_import(part: str, name: str) -> bool:
+    """Say whether a part of cgt_calc must not import this name.
 
-    Within cgt_calc the core may use its own folder and the data files. Any
-    other module is refused, so a new one needs no entry here.
+    Any module not listed is refused, so a new one needs no entry here.
     """
     package, _, inside = name.partition(".")
     if package == "cgt_calc":
-        return inside.partition(".")[0] not in {"", "core", "resources"}
-    return package in {"argparse", "shtab"}
+        return inside.partition(".")[0] not in MAY_IMPORT[part]
+    return part != "cli" and package in {"argparse", "shtab"}
 
 
-def test_the_core_reaches_no_command_line_module() -> None:
-    """Nothing a core module imports, directly or not, is outside the core.
+@pytest.mark.parametrize(
+    ("part", "reached"),
+    [
+        (
+            "core",
+            {
+                "cgt_calc.core.parsers.eri.importer",
+                "cgt_calc.core.parsers.eri.importer.hsbc",
+            },
+        ),
+        ("service", {"cgt_calc.service.__main__", "cgt_calc.service.requests"}),
+        ("cli", {"cgt_calc.cli.args_parser", "cgt_calc.version"}),
+    ],
+)
+def test_each_part_reaches_only_what_it_may_import(
+    part: str, reached: set[str]
+) -> None:
+    """Nothing a module of the part imports, directly or not, is outside its reach.
 
-    Read from the source rather than from what is loaded, because a library
-    may load argparse itself.
+    The core can then be used without the command line or the app's service, and
+    neither of those depends on the other. Read from the source rather than from
+    what is loaded, because a library may load argparse itself.
     """
     imported: dict[str, set[str]] = {}
     # Every file, because the core itself does not import the ERI importers.
@@ -79,7 +101,7 @@ def test_the_core_reaches_no_command_line_module() -> None:
         ".".join(path.relative_to(REPOSITORY).with_suffix("").parts).removesuffix(
             ".__init__"
         )
-        for path in (REPOSITORY / "cgt_calc" / "core").rglob("*.py")
+        for path in (REPOSITORY / "cgt_calc" / part).rglob("*.py")
     ]
     while waiting:
         module = waiting.pop()
@@ -87,7 +109,9 @@ def test_the_core_reaches_no_command_line_module() -> None:
         if module in imported or source is None:
             continue
         imported[module] = _imported(module, source)
-        waiting += [name for name in imported[module] if not _outside_the_core(name)]
+        waiting += [
+            name for name in imported[module] if not _must_not_import(part, name)
+        ]
         # Importing a module runs the __init__.py of each package above it.
         waiting.append(module.rpartition(".")[0])
 
@@ -95,17 +119,12 @@ def test_the_core_reaches_no_command_line_module() -> None:
         f"{module} imports {name}"
         for module, names in imported.items()
         for name in names
-        if _outside_the_core(name)
+        if _must_not_import(part, name)
     }
     assert found == set()
-    # The search read the importers, the packages and the data folder.
-    assert {
-        "cgt_calc",
-        "cgt_calc.core",
-        "cgt_calc.core.parsers.eri.importer",
-        "cgt_calc.core.parsers.eri.importer.hsbc",
-        "cgt_calc.resources",
-    } <= imported.keys()
+    # The search read the part's own files, the packages and the data folder.
+    packages = {"cgt_calc", "cgt_calc.core", "cgt_calc.resources"}
+    assert packages | reached <= imported.keys()
 
 
 def _raw(folder: Path, *rows: str) -> Path:

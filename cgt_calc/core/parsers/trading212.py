@@ -35,6 +35,7 @@ from cgt_calc.core.util import (
     approx_equal,
     approx_equal_scaled,
     is_blank_row,
+    is_row_detail_shown,
     normalize_amount,
     parse_decimal,
     parse_timestamp,
@@ -1022,12 +1023,17 @@ def _stated_times(transaction: Trading212Transaction) -> str:
 def _describe_half(half: SplitHalf) -> str:
     """Describe one pairing candidate with its source and checked fields."""
     transaction = half.transaction
+    money = (
+        f"Price / share={half.price} {half.price_currency}, "
+        f"Exchange rate={half.exchange_rate}, Total={half.total} "
+        f"{transaction.currency}, "
+        if is_row_detail_shown()
+        else ""
+    )
     return (
         f"{transaction.raw_action} at {transaction.where()} "
         f"(Ticker={half.symbol!r}, No. of shares={half.quantity}, "
-        f"Price / share={half.price} {half.price_currency}, "
-        f"Exchange rate={half.exchange_rate}, Total={half.total} "
-        f"{transaction.currency}, Time={_exported_time(transaction)})"
+        f"{money}Time={_exported_time(transaction)})"
     )
 
 
@@ -1107,9 +1113,10 @@ def _read_split_half(transaction: Trading212Transaction) -> SplitHalf:
     # of 1 was enough to let two halves reconcile on figures neither row said
     # the currency of.
     if transaction.currency_foreign in {"", "Not available"}:
+        stated = f" of {price}" if is_row_detail_shown() else ""
         raise _split_error(
             transaction,
-            f"{transaction.raw_action} states a price of {price} but leaves "
+            f"{transaction.raw_action} states a price{stated} but leaves "
             f"{Trading212Column.CURRENCY_PRICE_PER_SHARE.value} "
             f"{transaction.currency_foreign!r}. A price with no currency "
             "cannot be checked against the total. Re-export the range "

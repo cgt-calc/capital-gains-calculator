@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from .const import EARLIEST_TAX_YEAR, STDIN_PATH
 from .dates import get_tax_year_for_date
-from .exceptions import CgtError, without_file
+from .exceptions import CgtError, RejectedInput, without_file
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping, Sequence
@@ -151,14 +151,22 @@ def _check_readable(path: Path, shown: str) -> None:
 
 
 @contextmanager
-def _naming(field_name: str, advice: str = "") -> Generator[None]:
-    """Name the request's field in a refusal of its path."""
+def _naming(
+    field_name: str, advice: str = "", *, export: Path | None = None
+) -> Generator[None]:
+    """Name the request's field in a refusal of its path.
+
+    `export` is the path when it is a plain INPUT, for `rejected_inputs`.
+    """
     try:
         yield
     except (CgtError, OSError) as err:
         # On Python 3.12 and 3.13, asking whether a path exists raises an
         # OSError when its folder cannot be searched.
-        raise CgtError(f"{field_name}: {err}{advice}") from err
+        rejected = [] if export is None else [RejectedInput(export, str(err))]
+        raise CgtError(
+            f"{field_name}: {err}{advice}", rejected_inputs=rejected
+        ) from err
 
 
 def check_paths(request: CalculationRequest, options: Sequence[InputOption]) -> None:
@@ -179,7 +187,7 @@ def check_paths(request: CalculationRequest, options: Sequence[InputOption]) -> 
             if folders[name] or path != STDIN_PATH:
                 check_input_path(path, str(path), folder=folders[name])
     for path in request.inputs:
-        with _naming("inputs"):
+        with _naming("inputs", export=path):
             if path != STDIN_PATH:
                 check_input_path(path, str(path), folder=path.is_dir())
     # A folder option given `-` names a folder, not standard input.

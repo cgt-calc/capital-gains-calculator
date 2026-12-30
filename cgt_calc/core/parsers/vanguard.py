@@ -18,7 +18,12 @@ from cgt_calc.core.model import (
     CurrencyCode,
     TransactionSource,
 )
-from cgt_calc.core.util import is_blank_row, parse_date, parse_decimal
+from cgt_calc.core.util import (
+    is_blank_row,
+    is_row_detail_shown,
+    parse_date,
+    parse_decimal,
+)
 
 from .base_parsers import BaseSingleFileParser, read_csv_rows
 
@@ -112,6 +117,8 @@ def action_from_str(label: str, file: Path) -> ActionType:
     if label == INTEREST_STR:
         return ActionType.INTEREST
 
+    # The label is the row's whole description, so it can name people.
+    stated = f": {label}" if is_row_detail_shown() else ""
     if label.startswith(REVERSAL_STR):
         reversed_label = label[len(REVERSAL_STR) :]
         # Supported reversals were stripped before this, so a trade reaching
@@ -120,7 +127,7 @@ def action_from_str(label: str, file: Path) -> ActionType:
         if BOUGHT_RE.match(reversed_label) or SOLD_RE.match(reversed_label):
             raise ParsingError(
                 file,
-                f"Cannot import a reversed trade: {label}. A reversed purchase "
+                f"Cannot import a reversed trade{stated}. A reversed purchase "
                 "or disposal has to be reconciled with the original trade, "
                 "which this row does not identify, and no export containing "
                 "one has been examined, so cgt-calc cannot establish the "
@@ -129,7 +136,7 @@ def action_from_str(label: str, file: Path) -> ActionType:
                 "https://cgt-calc.uk/brokers/vanguard/#a-reversed-purchase-or-disposal",
             )
 
-    raise ParsingError(file, f"Unknown action: {label}", needs_update=True)
+    raise ParsingError(file, f"Unknown action{stated}", needs_update=True)
 
 
 def _parse_decimal(value: str, context: str) -> Decimal:

@@ -167,7 +167,7 @@ def calculate_cgt(args: argparse.Namespace) -> None:
     # is not written while any figure uses a stand-in exchange rate.
     if args.no_report:
         done_msg = "Done! Calculations complete (PDF generation skipped)."
-    elif report.eri_missing or report.eri_estimated_until is not None:
+    elif not report.is_fund_income_final:
         if report.eri_missing:
             LOGGER.warning(
                 "The PDF report was not written: the income in this report lacks "

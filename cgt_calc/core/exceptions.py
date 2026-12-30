@@ -7,7 +7,7 @@ import csv
 import io
 from typing import TYPE_CHECKING, Final, NamedTuple
 
-from .util import display_str, strip_zeros
+from .util import display_str, is_row_detail_shown, strip_zeros
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
@@ -418,9 +418,10 @@ class UnexpectedColumnCountError(ParsingError):
         self, row: list[str], count: int, file: Path, *, row_index: int | None = None
     ):
         """Initialise."""
+        cells = f":\n  {_as_csv(row)}" if is_row_detail_shown() else "."
         super().__init__(
             file,
-            f"This row has {len(row)} columns, not {count}:\n  {_as_csv(row)}",
+            f"This row has {len(row)} columns, not {count}{cells}",
             row_index=row_index,
         )
 
