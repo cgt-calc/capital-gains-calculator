@@ -1,0 +1,168 @@
+name: Desktop test build
+
+# Unsigned packages to try out, not for users. A change in cgt_calc/ alone does not start this.
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Package and prove (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      # Each system answers its own questions.
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # cgt-calc takes its version from the tags.
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.14"
+          cache-suffix: desktop
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.1"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install the locked packages
+        run: npm ci
+
+      - name: Freeze the Python core
+        run: |
+          uv sync --frozen --no-dev --no-editable
+          uv pip install --require-hashes -r core/requirements.txt
+          npm run freeze
+          echo "PYTHON=$(uv python find)" >> "$GITHUB_ENV"
+
+      - name: Check the screens' types and the recorder's judgement
+        run: |
+          npm run check
+          "$PYTHON" tests/test_record.py
+
+      - name: Build and package
+        env:
+          # Otherwise electron-builder leaves out even the signature without an identity, and macOS
+          # calls the app damaged. There is no certificate or secret here that a pull request could use.
+          CSC_FOR_PULL_REQUEST: "true"
+        run: |
+          npm run build
+          npm run package
+          # A second build replaces the first when remembered files are tried. Only its number differs.
+          if [ "$RUNNER_OS" != Linux ]; then
+            npm run package -- -c.extraMetadata.version=0.0.2
+          fi
+
+      # From here until the recording, nothing may start the app or its core.
+      - name: Install without starting
+        id: install
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              app="$RUNNER_TEMP/app"
+              mkdir "$app"
+              tar -xzf out/*.tar.gz -C "$app" --strip-components 1
+              ;;
+            macOS)
+              app="/Applications/cgt-calc test build.app"
+              mkdir "$RUNNER_TEMP/dmg"
+              hdiutil attach out/*-0.0.1-*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg"
+              cp -R "$RUNNER_TEMP/dmg/cgt-calc test build.app" "$app"
+              ;;
+            Windows)
+              app="$LOCALAPPDATA/Programs/cgt-calc-testbuild"
+              MSYS_NO_PATHCONV=1 out/*-0.0.1-*.exe /S
+              ;;
+          esac
+          ls "$app"
+          echo "APP=$app" >> "$GITHUB_ENV"
+
+      # Ubuntu lets Chromium's sandbox start only through this helper, which has to be root's.
+      - name: Give Chromium's sandbox helper its rights (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo chown root:root "$APP/chrome-sandbox"
+          sudo chmod 4755 "$APP/chrome-sandbox"
+
+      - name: Install the recorder (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends strace xvfb
+
+      # The first start is the one that counts: a later one would miss what happens only once.
+      - name: Record every file written and every connection tried at the first start
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            # An older font cache could hide a new one.
+            mkdir "$RUNNER_TEMP/home"
+            HOME="$RUNNER_TEMP/home" xvfb-run -a "$PYTHON" tests/record.py "$APP"
+          else
+            "$PYTHON" tests/record.py "$APP"
+          fi
+
+      # The steps below still run when the recording did not pass, and the job stays red.
+      - name: Check the signature as macOS would after a download
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os == 'macOS' }}
+        run: |
+          copy="$RUNNER_TEMP/downloaded.app"
+          cp -R "$RUNNER_TEMP/dmg/cgt-calc test build.app" "$copy"
+          xattr -r -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$copy"
+          # macOS calls an app with a broken signature damaged, and offers no way to open it.
+          codesign --verify --deep --strict --verbose=2 "$copy"
+          # A refusal is expected here, as the app is not signed by a known developer.
+          spctl --assess --type execute --verbose=4 "$copy" || true
+
+      - name: Drive the installed app
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          case "$RUNNER_OS" in
+            Linux) xvfb-run -a npm test ;;
+            macOS) npm test ;;
+            Windows) NEWER="$(ls out/*-0.0.2-*.exe)" npm test ;;
+          esac
+
+      - name: Add two made-up files to try out
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          cp ../tests/schwab/data/schwab_transactions.csv "out/example for Downloads.csv"
+          cp ../tests/trading212/data/2020/*.csv "out/example for Documents.csv"
+
+      - name: Upload the packages
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-build-not-for-users-${{ runner.os }}
+          path: |
+            desktop/out/*.dmg
+            desktop/out/*.exe
+            desktop/out/*.tar.gz
+            desktop/out/example for *.csv
+          if-no-files-found: error
+          retention-days: 14

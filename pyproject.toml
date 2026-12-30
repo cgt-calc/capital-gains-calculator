@@ -298,7 +298,7 @@ blanket-ignore-comment = "error"
 
 [tool.codespell]
 quiet-level = 2
-skip = "uv.lock,./.git/*,./.mypy_cache/*,./.pytest_cache/*,./.ruff_cache/*,./.venv/*,./dist/*,*.csv,*.pdf,./env/*,./out/*,./site/*,./.wrangler/*,./cgt_calc/resources/fonts/*"
+skip = "uv.lock,./.git/*,./.mypy_cache/*,./.pytest_cache/*,./.ruff_cache/*,./.venv/*,./dist/*,*.csv,*.pdf,./env/*,./out/*,./site/*,./.wrangler/*,./cgt_calc/resources/fonts/*,./desktop/package-lock.json,./desktop/node_modules/*"
 
 [tool.pytest.ini_options]
 addopts = "-vv -n auto"
