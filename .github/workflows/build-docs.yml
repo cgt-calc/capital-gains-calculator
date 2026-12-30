@@ -59,11 +59,15 @@ jobs:
           mv site "${RUNNER_TEMP}/site"
           git checkout --force --detach HEAD^1
           git clean -ffdxq
+          cp -r .github/actions/build-docs base-build-docs
 
+      # When the job ends, the post step of each build reads its action from the
+      # workspace again, and can fail if it finds another version. So the base's
+      # action gets a folder of its own, and the pull request's is restored below.
       - name: Build the base docs
         id: base
         continue-on-error: true
-        uses: ./.github/actions/build-docs
+        uses: ./base-build-docs
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           next: "true"
@@ -77,8 +81,6 @@ jobs:
           old: site
           new: ${{ runner.temp }}/marked
 
-      # When the job ends, the post step of the first build reads the shared
-      # action from the workspace again, and must find the same version.
       - name: Switch back to the pull request
         run: git checkout --force --detach "${GITHUB_SHA}"
 
